@@ -1,11 +1,24 @@
 import importlib
 import json
+import runpy
+import sys
+from types import SimpleNamespace
 
 import pytest
 
 import board
 import board_compat
 from boards.cpython.json_config_storage import JsonConfigStorage
+
+
+def test_board_compat_rejects_micropython(monkeypatch):
+    implementation = vars(sys.implementation).copy()
+    implementation['name'] = 'micropython'
+    monkeypatch.setattr(sys, 'implementation', SimpleNamespace(**implementation))
+    monkeypatch.setattr(sys, 'platform', 'esp32')
+
+    with pytest.raises(RuntimeError, match='Unsupported Python implementation: micropython'):
+        runpy.run_path(board_compat.__file__)
 
 
 class _Lgpio:

@@ -601,11 +601,8 @@ class Board:
         if default_dir:
             roots.append(default_dir)
 
-        if sys.implementation.name == 'cpython':
-            roots.append('config_files')
-            roots.append('pinouts')
-        else:
-            roots.append('/')
+        roots.append('config_files')
+        roots.append('pinouts')
 
         unique_roots = []
         for root in roots:
@@ -655,13 +652,6 @@ class Board:
         return True
 
     def __runtime_hardware_profile(self) -> tuple[str, str]:
-        if sys.implementation.name == 'micropython' and sys.platform == 'esp32':
-            target_variant = ''
-            default_file = os.path.basename(pinout_config_path)
-            if default_file.startswith('pinout_esp32_') and default_file.endswith('.json'):
-                target_variant = default_file[len('pinout_esp32_'):-len('.json')]
-            return 'esp32', target_variant
-
         hardware = os.environ.get('BOARD_HARDWARE', '').lower().strip()
         variant = os.environ.get('BOARD_VARIANT', '').lower().strip()
 
