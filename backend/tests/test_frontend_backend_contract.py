@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BACKEND_MAIN = ROOT / 'backend' / 'main.py'
 FRONTEND_API = ROOT / 'frontend' / 'src' / 'features' / 'app' / 'api.jsx'
 FRONTEND_APP = ROOT / 'frontend' / 'src' / 'App.jsx'
-ESP32_WEBSERVER = ROOT / 'legacy' / 'esp32' / 'src' / 'webserver.cpp'
+ESP32_WEBSERVER = ROOT / 'esp32' / 'src' / 'webserver.cpp'
 
 
 def _parse_backend_routes() -> dict[str, set[str]]:

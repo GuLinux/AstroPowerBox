@@ -2,7 +2,7 @@
 
 The backend runs on CPython, with GPIO and Wi-Fi adapters for Linux or
 simulated devices. The Arduino ESP32 implementation is currently in
-`legacy/esp32/`.
+`esp32/`.
 
 Install dependencies and run the backend tests from the repository root:
 
