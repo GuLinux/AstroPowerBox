@@ -1,8 +1,10 @@
 import React, { useEffect } from 'react';
 import { AppNavbar } from './AppNavbar';
+import { setAmbient } from './features/sensors/ambient/ambientSlice';
 import { useDispatch, useSelector } from 'react-redux';
 import { getPWMOutputsAsync, updatePWMOutputs } from './features/sensors/pwmOutputs/pwmOutputsSlice';
-import { darkModeSelector, getAppStatusAsync, getHistoryAsync, tabSelector } from './features/app/appSlice';
+import { setPower } from './features/sensors/power/powerSlice';
+import { darkModeSelector, getAppStatusAsync, getHistoryAsync, setUptime, tabSelector } from './features/app/appSlice';
 import Tab from 'react-bootstrap/Tab';
 import Container from 'react-bootstrap/Container';
 import { Home } from './features/Home';
@@ -12,23 +14,17 @@ import { selectWiFiAccessPointConfig } from './features/app/configSlice';
 
 const registerEventSource = dispatch => {
   const es = new EventSource('/api/events');
-  es.addEventListener('pins', m => {
+  es.addEventListener('status', m => {
     const data = JSON.parse(m.data);
-    const pinStates = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
-    const pwmOutputs = Object.entries(pinStates)
-      .filter(([id]) => id.startsWith('heater_') || id.startsWith('output_'))
-      .map(([id, pin]) => {
-        const duty = typeof pin.duty === 'number' ? pin.duty : (pin.on ? 1 : 0);
-        return {
-          duty,
-          active: !!pin.on,
-          type: id.startsWith('heater_') ? 'heater' : 'output',
-          temperature: typeof pin.temperature === 'number' ? pin.temperature : undefined,
-        };
-      });
-    if (pwmOutputs.length > 0) {
-      dispatch(updatePWMOutputs(pwmOutputs));
+    if(data.ambient) {
+      dispatch(setAmbient(data.ambient));
     }
+    if(data.pwmOutputs.length > 0) {
+      dispatch(updatePWMOutputs(data.pwmOutputs));
+    }
+
+    dispatch(setPower(data.power));
+    dispatch(setUptime(data.app.uptime));
   })
   return () => es.close()
 }
@@ -46,8 +42,8 @@ function App() {
   const activeTab = useSelector(tabSelector);
   const accessPoint = useSelector(selectWiFiAccessPointConfig)
   useEffect(() => {
-    if(!!accessPoint.ssid) {
-      document.title = accessPoint.ssid;
+    if(!!accessPoint.essid) {
+      document.title = accessPoint.essid;
     }
   });
   return (

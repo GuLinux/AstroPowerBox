@@ -20,3 +20,6 @@ SIMULATOR_GPIO=1 SIMULATOR_WIFI=1 PORT=5000 python main.py
 `PINOUT_CONFIG_PATH` specifies a pinout configuration file. A previously saved
 pinout selection can take precedence; this selection mechanism and the API
 are being revised during the Arduino migration.
+
+The frontend targets the Arduino API. CPython's Wi-Fi routes, configuration
+payloads, and server-sent events are not yet aligned with it.

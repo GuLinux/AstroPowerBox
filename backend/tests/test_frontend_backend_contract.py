@@ -1,11 +1,14 @@
 import re
 from pathlib import Path
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND_MAIN = ROOT / 'backend' / 'main.py'
 FRONTEND_API = ROOT / 'frontend' / 'src' / 'features' / 'app' / 'api.jsx'
 FRONTEND_APP = ROOT / 'frontend' / 'src' / 'App.jsx'
+ESP32_WEBSERVER = ROOT / 'legacy' / 'esp32' / 'src' / 'webserver.cpp'
 
 
 def _parse_backend_routes() -> dict[str, set[str]]:
@@ -41,20 +44,17 @@ def _parse_frontend_calls() -> dict[str, tuple[str, str]]:
     return calls
 
 
-def test_frontend_implemented_api_calls_match_backend_routes():
-    backend_routes = _parse_backend_routes()
+def test_frontend_api_calls_match_esp32_routes():
+    esp32_text = ESP32_WEBSERVER.read_text()
     frontend_calls = _parse_frontend_calls()
 
     implemented_contract = {
         'fetchConfig': ('/api/config', 'GET'),
         'saveConfig': ('/api/config/write', 'POST'),
-        'saveWiFiAccessPointConfig': ('/api/config/wifi/accessPoint', 'POST'),
-        'saveWiFiStationConfig': ('/api/config/wifi/station', 'POST'),
-        'removeWiFiStationConfig': ('/api/config/wifi/station', 'DELETE'),
+        'saveWiFiAccessPointConfig': ('/api/config/accessPoint', 'POST'),
+        'saveWiFiStationConfig': ('/api/config/station', 'POST'),
+        'removeWiFiStationConfig': ('/api/config/station', 'DELETE'),
         'setStatusLedDuty': ('/api/config/statusLedDuty', 'POST'),
-        'fetchPinoutConfig': ('/api/config/pinout', 'GET'),
-        'fetchPinoutFiles': ('/api/config/pinouts', 'GET'),
-        'setPinoutConfig': ('/api/config/pinout', 'POST'),
     }
 
     for call_name, expected in implemented_contract.items():
@@ -62,16 +62,37 @@ def test_frontend_implemented_api_calls_match_backend_routes():
         assert frontend_calls[call_name] == expected, f'Frontend API call mismatch for {call_name}'
 
         route_path, route_method = expected
-        assert route_path in backend_routes, f'Missing backend route: {route_path}'
-        assert route_method in backend_routes[route_path], f'Backend route method mismatch for {route_path}'
+        route_lines = [line for line in esp32_text.splitlines() if f'"{route_path}"' in line]
+        assert any(f'HTTP_{route_method}' in line for line in route_lines), (
+            f'Missing ESP32 route: {route_method} {route_path}'
+        )
 
 
-def test_frontend_sse_contract_matches_backend_event_name():
-    backend_text = BACKEND_MAIN.read_text()
+def test_frontend_has_no_pinout_configuration_calls():
+    assert not any(path in ('/api/config/pinout', '/api/config/pinouts')
+                   for path, _method in _parse_frontend_calls().values())
+
+
+def test_frontend_sse_contract_matches_esp32_event_name():
+    esp32_text = ESP32_WEBSERVER.read_text()
     frontend_text = FRONTEND_APP.read_text()
 
     assert "EventSource('/api/events')" in frontend_text
-    assert "addEventListener('pins'" in frontend_text
+    assert "addEventListener('status'" in frontend_text
+    assert 'this->events.send(eventsString.data(), "status"' in esp32_text
 
-    assert "sse_broadcaster.publish('pins'" in backend_text
-    assert "await sse.send(board.pin_event_snapshot(), event='pins')" in backend_text
+
+@pytest.mark.xfail(strict=True, reason='CPython Wi-Fi routes are not aligned with the Arduino frontend yet')
+def test_frontend_wifi_calls_match_cpython_routes():
+    backend_routes = _parse_backend_routes()
+    frontend_calls = _parse_frontend_calls()
+
+    for call_name in ('saveWiFiAccessPointConfig', 'saveWiFiStationConfig', 'removeWiFiStationConfig'):
+        path, method = frontend_calls[call_name]
+        assert method in backend_routes.get(path, set()), f'Missing CPython route: {method} {path}'
+
+
+@pytest.mark.xfail(strict=True, reason='CPython does not publish Arduino status events yet')
+def test_frontend_status_event_matches_cpython():
+    backend_text = BACKEND_MAIN.read_text()
+    assert "event='status'" in backend_text or "publish('status'" in backend_text
