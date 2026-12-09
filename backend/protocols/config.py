@@ -39,14 +39,6 @@ class Config(Protocol):
         raise NotImplementedError()
 
     @property
-    def pinout_file(self) -> str:
-        raise NotImplementedError()
-
-    @pinout_file.setter
-    def pinout_file(self, pinout_file: str) -> None:
-        raise NotImplementedError()
-
-    @property
     def wlan_interface(self) -> str:
         raise NotImplementedError()
 

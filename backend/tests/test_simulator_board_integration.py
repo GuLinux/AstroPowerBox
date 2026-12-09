@@ -67,16 +67,50 @@ def test_simulator_board_publishes_pin_events_for_output_and_button(simulator_bo
 def test_simulator_board_persists_configuration_and_reloads_it(simulator_board):
     board_instance, board_module, tmp_path = simulator_board
     board_instance.config.status_led_duty = 0.25
-    board_instance.config.pinout_file = 'pinout.json'
     board_instance.config.save()
 
     saved = json.loads((tmp_path / 'config.json').read_text())
     reloaded = board_module.Board()
 
     assert saved['stLedDuty'] == 0.25
-    assert saved['pinoutFile'] == 'pinout.json'
+    assert 'pinoutFile' not in saved
     assert reloaded.config.status_led_duty == 0.25
-    assert reloaded.get_pinout_selection()['selectedFile'] == 'pinout.json'
+    assert reloaded.pinout_config_file == str(PINOUT_PATH)
+
+
+def test_simulator_ignores_saved_pinout_and_uses_configured_path(simulator_board, monkeypatch, tmp_path):
+    _, board_module, _ = simulator_board
+    stale = tmp_path / 'pinout_old.json'
+    stale.write_text(json.dumps({'status_led': {'type': 'pwm', 'pin': 'OLD_LED'}}))
+    (tmp_path / 'config.json').write_text(json.dumps({'pinoutFile': stale.name, 'stLedDuty': 0.4}))
+    configured = tmp_path / 'custom.json'
+    configured.write_text(json.dumps({'status_led': {'type': 'pwm', 'pin': 'NEW_LED'}}))
+    monkeypatch.setattr(board_module, 'pinout_config_path', str(configured))
+
+    reloaded = board_module.Board()
+
+    assert reloaded.output_pins['status_led'].pin_name == 'NEW_LED'
+    assert reloaded.config.status_led_duty == 0.4
+
+
+@pytest.mark.parametrize('content', [
+    None, '{broken', '[]', '{}', '{"status_led": {}}',
+    '{"status_led": {"type": "pwm", "pin": "LED"}, "heaters": null}',
+    '{"status_led": {"type": "pwm", "pin": "LED"}, "pinout": []}',
+])
+def test_simulator_fails_for_invalid_configured_pinout(simulator_board, monkeypatch, tmp_path, content):
+    _, board_module, _ = simulator_board
+    path = tmp_path / 'invalid.json'
+    if content is not None:
+        path.write_text(content)
+    (tmp_path / 'pinout_alternative.json').write_text(json.dumps({
+        'status_led': {'type': 'pwm', 'pin': 'OTHER_LED'},
+    }))
+    monkeypatch.setattr(board_module, 'pinout_config_path', str(path))
+
+    with pytest.raises(RuntimeError, match='pinout') as error:
+        board_module.Board()
+    assert str(path) in str(error.value)
 
 
 def test_simulator_board_reports_heater_temperature_inputs(simulator_board):

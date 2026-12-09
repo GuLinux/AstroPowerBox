@@ -2,7 +2,6 @@ import json
 import logging
 import math
 import os
-import sys
 from protocols.typing_compat import Callable
 import protocols.gpio
 from config import Config
@@ -25,52 +24,6 @@ class Board:
     heater_temperature_pins: dict[str, protocols.gpio.AnalogInputPin]
     heater_temperature_models: dict[str, dict]
     temperature_stream_interval_s: float
-
-    def list_available_pinout_files(self) -> list[dict]:
-        files = []
-        for entry in self.__scan_pinout_files():
-            if not self.__is_pinout_compatible(entry['metadata']):
-                continue
-
-            metadata = entry['metadata']
-            files.append({
-                'file': entry['file'],
-                'path': entry['path'],
-                'hardware': metadata.get('hardware'),
-                'variant': metadata.get('variant'),
-                'board': metadata.get('board'),
-                'hardwareName': metadata.get('hardware_name', metadata.get('hardware')),
-            })
-
-        files.sort(key=lambda item: item['file'])
-        return files
-
-    def get_pinout_selection(self) -> dict:
-        return {
-            'configured': self.config.pinout_file,
-            'selected': self.pinout_config_file,
-            'selectedFile': os.path.basename(self.pinout_config_file),
-            'restartRequired': False,
-        }
-
-    def set_pinout_file(self, pinout_file: str) -> dict:
-        if '/' in pinout_file or '\\' in pinout_file:
-            raise ValueError('Pinout file must be a file name, not a path')
-
-        available = self.list_available_pinout_files()
-        matching = [entry for entry in available if entry['file'] == pinout_file]
-        if len(matching) == 0:
-            raise ValueError(f'Pinout file not found or incompatible: {pinout_file}')
-
-        selected_path = matching[0]['path']
-        self.config.pinout_file = pinout_file
-        self.config.save()
-        return {
-            'configured': pinout_file,
-            'selected': self.pinout_config_file,
-            'selectedFile': os.path.basename(self.pinout_config_file),
-            'restartRequired': selected_path != self.pinout_config_file,
-        }
 
     def on_pin_update(self, callback: Callable[[dict], None]) -> None:
         self._pin_update_listeners.append(callback)
@@ -106,14 +59,37 @@ class Board:
         self.heater_temperature_models = {}
         self.temperature_stream_interval_s = 2.0
 
-        self.pinout_config_file = self.__resolve_pinout_config_path()
-        with open(self.pinout_config_file, 'r') as pinout_config_file:
-            print(f'Loading pinout file: {self.pinout_config_file}')
-            self.pinout_config = json.load(pinout_config_file)
+        self.pinout_config_file = pinout_config_path
+        try:
+            with open(self.pinout_config_file, 'r') as pinout_config_file:
+                print(f'Loading pinout file: {self.pinout_config_file}')
+                self.pinout_config = json.load(pinout_config_file)
+        except (OSError, ValueError, UnicodeError) as error:
+            raise RuntimeError(f"Cannot load pinout configuration '{self.pinout_config_file}': {error}") from error
+        if not isinstance(self.pinout_config, dict):
+            raise RuntimeError(f"Invalid pinout configuration '{self.pinout_config_file}': root must be an object")
+        try:
+            pinout_section = self.pinout_config.get('pinout', {})
+            if not isinstance(pinout_section, dict):
+                raise ValueError('pinout must be an object')
+            for section, keys in (
+                (self.pinout_config, ('heaters', 'outputs', 'buttons')),
+                (pinout_section, ('pwm_outputs', 'buttons')),
+            ):
+                for key in keys:
+                    if key in section and not isinstance(section[key], list):
+                        raise ValueError(f'{key} must be an array')
+            output_configs = self.__collect_output_configs()
+            button_configs = self.__collect_button_configs()
+            for _, _, output_cfg in output_configs:
+                if not isinstance(output_cfg, dict) or 'type' not in output_cfg or 'pin' not in output_cfg:
+                    raise ValueError('each output must specify type and pin')
+            if not any(pin_id == 'status_led' for pin_id, _, _ in output_configs):
+                raise ValueError('missing status_led output definition')
+        except (AttributeError, KeyError, TypeError, ValueError) as error:
+            raise RuntimeError(f"Invalid pinout configuration '{self.pinout_config_file}': {error}") from error
 
         self.__load_gpio_pin_definitions()
-
-        output_configs = self.__collect_output_configs()
         configured_pins = {}
         for pin_id, role, output_cfg in output_configs:
             self.__log_pin_initialization(configured_pins, pin_id, role, output_cfg['type'], output_cfg['pin'])
@@ -126,14 +102,11 @@ class Board:
                 self.heater_temperature_pin_names[pin_id] = str(temperature_pin_name)
                 self.heater_temperature_models[pin_id] = self.__resolve_thermistor_model(output_cfg)
 
-        for pin_id, button_pin_name in self.__collect_button_configs():
+        for pin_id, button_pin_name in button_configs:
             self.__log_pin_initialization(configured_pins, pin_id, 'button', 'input', button_pin_name)
             button_pin = self.__load_button(pin_id, button_pin_name)
             self.button_pins[pin_id] = button_pin
             self.__register_button_pin(pin_id, button_pin)
-
-        if 'status_led' not in self.output_pins:
-            raise RuntimeError('Pinout config is missing status_led output definition')
 
         self.status_led = StatusLed(self.output_pins['status_led'], self.config)
         self.wifi_manager.on_connecting = lambda: self.status_led.wifi_connecting()
@@ -535,127 +508,3 @@ class Board:
                 return candidate
 
         return None
-
-    def __resolve_pinout_config_path(self) -> str:
-        available_pinouts = self.__scan_pinout_files()
-        compatible_pinouts = [
-            entry for entry in available_pinouts
-            if self.__is_pinout_compatible(entry['metadata'])
-        ]
-
-        preferred_candidates = []
-        if self.config.pinout_file:
-            preferred_candidates.append(self.config.pinout_file)
-        preferred_candidates.append(pinout_config_path)
-        preferred_candidates.append(os.path.basename(pinout_config_path))
-        env_pinout = os.environ.get('PINOUT_CONFIG_PATH')
-        if env_pinout:
-            preferred_candidates.append(env_pinout)
-            preferred_candidates.append(os.path.basename(env_pinout))
-
-        for candidate in preferred_candidates:
-            selected = self.__find_pinout_candidate(candidate, compatible_pinouts)
-            if selected:
-                return selected
-
-        if len(compatible_pinouts) > 0:
-            return compatible_pinouts[0]['path']
-
-        if os.path.exists(pinout_config_path):
-            return pinout_config_path
-
-        raise RuntimeError('No compatible pinout configuration file found')
-
-    def __scan_pinout_files(self) -> list[dict]:
-        pinout_files: dict[str, dict] = {}
-        for root in self.__pinout_roots():
-            if not os.path.exists(root):
-                continue
-
-            try:
-                names = os.listdir(root)
-            except Exception:
-                continue
-
-            for name in names:
-                if not self.__is_pinout_file_name(name):
-                    continue
-
-                path = self.__join_path(root, name)
-                metadata = self.__read_json_file(path)
-                if metadata is None:
-                    continue
-
-                if name not in pinout_files:
-                    pinout_files[name] = {
-                        'file': name,
-                        'path': path,
-                        'metadata': metadata,
-                    }
-
-        return list(pinout_files.values())
-
-    def __pinout_roots(self) -> list[str]:
-        roots = []
-        default_dir = os.path.dirname(pinout_config_path)
-        if default_dir:
-            roots.append(default_dir)
-
-        roots.append('config_files')
-        roots.append('pinouts')
-
-        unique_roots = []
-        for root in roots:
-            if root not in unique_roots:
-                unique_roots.append(root)
-        return unique_roots
-
-    def __find_pinout_candidate(self, candidate: str, pinout_files: list[dict]) -> str | None:
-        candidate_basename = os.path.basename(candidate)
-        for entry in pinout_files:
-            if entry['file'] == candidate_basename or entry['path'] == candidate:
-                return entry['path']
-        return None
-
-    def __is_pinout_file_name(self, file_name: str) -> bool:
-        if not file_name.endswith('.json'):
-            return False
-        return file_name == 'pinout.json' or file_name.startswith('pinout_')
-
-    def __join_path(self, root: str, file_name: str) -> str:
-        if root == '/':
-            return f'/{file_name}'
-        return os.path.join(root, file_name)
-
-    def __read_json_file(self, path: str) -> dict | None:
-        try:
-            with open(path, 'r') as file:
-                parsed = json.load(file)
-                return parsed if isinstance(parsed, dict) else None
-        except Exception:
-            return None
-
-    def __is_pinout_compatible(self, metadata: dict) -> bool:
-        target_hardware, target_variant = self.__runtime_hardware_profile()
-        file_hardware = str(metadata.get('hardware', '')).lower().strip()
-        file_variant = str(metadata.get('variant', '')).lower().strip()
-
-        if not file_hardware:
-            return True
-
-        if target_hardware and file_hardware != target_hardware:
-            return False
-
-        if target_variant and file_variant and file_variant not in [target_variant, 'any']:
-            return False
-
-        return True
-
-    def __runtime_hardware_profile(self) -> tuple[str, str]:
-        hardware = os.environ.get('BOARD_HARDWARE', '').lower().strip()
-        variant = os.environ.get('BOARD_VARIANT', '').lower().strip()
-
-        if not hardware:
-            hardware = sys.implementation.name.lower().strip()
-
-        return hardware, variant

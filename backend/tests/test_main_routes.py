@@ -65,7 +65,6 @@ def _import_main(monkeypatch):
                 json={
                     'statusLedDuty': 1.0,
                     'fanDuty': 1.0,
-                    'pinoutFile': '',
                     'ap': {'ssid': 'AstroPowerBox', 'psk': 'astropowerbox'},
                     'stations': [],
                 },
@@ -90,15 +89,6 @@ def _import_main(monkeypatch):
 
         async def start(self):
             return None
-
-        def get_pinout_selection(self):
-            return {'configured': '', 'selected': '', 'selectedFile': '', 'restartRequired': False}
-
-        def list_available_pinout_files(self):
-            return []
-
-        def set_pinout_file(self, _file_name):
-            return {'configured': '', 'selected': '', 'selectedFile': '', 'restartRequired': False}
 
     board_module.Board = _ImportBoard
 
@@ -155,7 +145,6 @@ class _FakeConfig:
             'statusLedDuty': self._status_led_duty,
             'fanDuty': self._fan_duty,
             'pwmOutputStartup': self._pwm_output_startup,
-            'pinoutFile': 'pinout_esp32_c3.json',
             'ap': {'ssid': 'AstroPowerBox', 'psk': 'astropowerbox'},
             'stations': [],
         }
@@ -168,36 +157,6 @@ class _FakeBoard:
     def __init__(self):
         self.config = _FakeConfig()
         self.last_set_fan_duty = None
-
-    def get_pinout_selection(self):
-        return {
-            'configured': 'pinout_esp32_c3.json',
-            'selected': '/pinout_esp32_c3.json',
-            'selectedFile': 'pinout_esp32_c3.json',
-            'restartRequired': False,
-        }
-
-    def list_available_pinout_files(self):
-        return [
-            {
-                'file': 'pinout_esp32_c3.json',
-                'path': '/pinout_esp32_c3.json',
-                'hardware': 'esp32',
-                'variant': 'c3',
-                'board': 'generic',
-                'hardwareName': 'ESP32-C3 Dev Board (Generic)',
-            }
-        ]
-
-    def set_pinout_file(self, file_name):
-        if file_name == 'bad.json':
-            raise ValueError('Pinout file not found or incompatible: bad.json')
-        return {
-            'configured': file_name,
-            'selected': '/pinout_esp32_c3.json',
-            'selectedFile': 'pinout_esp32_c3.json',
-            'restartRequired': file_name != 'pinout_esp32_c3.json',
-        }
 
     def set_fan_duty(self, duty):
         self.last_set_fan_duty = duty
@@ -256,49 +215,13 @@ class _FakePWMBoard:
             self.config.pwm_output_startup.pop(pin_id, None)
 
 
-def test_get_pinout_files_returns_files_and_current(monkeypatch):
-    main = _import_main(monkeypatch)
-    main.board = _FakeBoard()
-
-    payload = asyncio.run(main.get_pinout_files(_Request()))
-    assert 'files' in payload
-    assert 'current' in payload
-    assert payload['files'][0]['file'] == 'pinout_esp32_c3.json'
-
-
-def test_get_pinout_config_returns_selection(monkeypatch):
-    main = _import_main(monkeypatch)
-    main.board = _FakeBoard()
-
-    payload = asyncio.run(main.get_pinout_config(_Request()))
-    assert payload['configured'] == 'pinout_esp32_c3.json'
-
-
-def test_set_pinout_config_success(monkeypatch):
-    main = _import_main(monkeypatch)
-    main.board = _FakeBoard()
-
-    payload = asyncio.run(main.set_pinout_config(_Request({'file': 'pinout_esp32_c3.json'})))
-    assert payload['configured'] == 'pinout_esp32_c3.json'
-    assert payload['restartRequired'] is False
-
-
-def test_set_pinout_config_validation_error(monkeypatch):
-    main = _import_main(monkeypatch)
-    main.board = _FakeBoard()
-
-    payload, status = asyncio.run(main.set_pinout_config(_Request({'file': 'bad.json'})))
-    assert status == 400
-    assert 'error' in payload
-
-
 def test_set_status_led_duty_returns_full_config_payload(monkeypatch):
     main = _import_main(monkeypatch)
     main.board = _FakeBoard()
 
     payload = asyncio.run(main.set_status_led_duty(_Request({'duty': 0.33})))
     assert payload['statusLedDuty'] == 0.33
-    assert payload['pinoutFile'] == 'pinout_esp32_c3.json'
+    assert 'pinoutFile' not in payload
 
 
 def test_set_fan_duty_returns_full_config_payload(monkeypatch):
@@ -309,7 +232,7 @@ def test_set_fan_duty_returns_full_config_payload(monkeypatch):
     payload = asyncio.run(main.set_fan_duty(_Request({'duty': 0.21})))
     assert fake_board.last_set_fan_duty == 0.21
     assert payload['fanDuty'] == 0.21
-    assert payload['pinoutFile'] == 'pinout_esp32_c3.json'
+    assert 'pinoutFile' not in payload
 
 
 def test_set_pwm_output_can_persist_apply_at_startup(monkeypatch):

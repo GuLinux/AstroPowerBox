@@ -8,7 +8,6 @@ class Config(protocols.config.Config):
     _fan_duty: float
     _ap: WiFi
     _stations: list[WiFi]
-    _pinout_file: str
     _wlan_interface: str
     _pwm_output_startup: dict[str, dict]
 
@@ -49,14 +48,6 @@ class Config(protocols.config.Config):
         self._fan_duty = duty
 
     @property
-    def pinout_file(self) -> str:
-        return self._pinout_file
-
-    @pinout_file.setter
-    def pinout_file(self, pinout_file: str) -> None:
-        self._pinout_file = pinout_file
-
-    @property
     def wlan_interface(self) -> str:
         return self._wlan_interface
 
@@ -79,7 +70,6 @@ class Config(protocols.config.Config):
             'stations': WiFi.to_json_list(self._stations),
             'statusLedDuty': self._status_led_duty,
             'fanDuty': self._fan_duty,
-            'pinoutFile': self._pinout_file,
             'wlanInterface': self._wlan_interface,
             'pwmOutputStartup': self._pwm_output_startup,
         }
@@ -88,7 +78,6 @@ class Config(protocols.config.Config):
         self._ap, self._stations = self.storage.load_wifi()
         self._status_led_duty = self.storage.load_float('stLedDuty', default=1) or 1.0
         self._fan_duty = self.storage.load_float('fanDuty', default=1) or 1.0
-        self._pinout_file = self.storage.load_str('pinoutFile', default='') or ''
         self._wlan_interface = self.storage.load_str('wlanInterface', default='') or ''
         startup_raw = self.storage.load_json('pwmOutputStartup', default={}) or {}
         self._pwm_output_startup = {}
@@ -115,7 +104,6 @@ class Config(protocols.config.Config):
         self.storage.save_wifi(self._stations, self._ap)
         self.storage.save_float('stLedDuty', self._status_led_duty)
         self.storage.save_float('fanDuty', self._fan_duty)
-        self.storage.save_str('pinoutFile', self._pinout_file)
         self.storage.save_str('wlanInterface', self._wlan_interface)
         self.storage.save_json('pwmOutputStartup', self._pwm_output_startup)
 

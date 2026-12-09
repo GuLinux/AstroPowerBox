@@ -17,9 +17,20 @@ For development without GPIO or Wi-Fi hardware, run from `backend/`:
 SIMULATOR_GPIO=1 SIMULATOR_WIFI=1 PORT=5000 python main.py
 ```
 
-`PINOUT_CONFIG_PATH` specifies a pinout configuration file. A previously saved
-pinout selection can take precedence; this selection mechanism and the API
-are being revised during the Arduino migration.
+`PINOUT_CONFIG_PATH` specifies the local pinout configuration file. It defaults
+to `config_files/pinout.json`, relative to the process working directory. For
+example, when starting from `backend/`:
+
+```bash
+SIMULATOR_GPIO=1 SIMULATOR_WIFI=1 PINOUT_CONFIG_PATH=config_files/pinout.json python main.py
+```
+
+The configured file is used exactly as specified; startup fails if it cannot be
+read or is invalid, with no automatic fallback. Pinout configuration is not
+exposed through the API. Existing installations that selected a pinout through
+the old API must set `PINOUT_CONFIG_PATH` to that file before restarting.
+The old `pinoutFile` entry in saved configuration is ignored; other saved
+settings are preserved.
 
 The frontend targets the Arduino API. CPython's Wi-Fi routes, configuration
 payloads, and server-sent events are not yet aligned with it.

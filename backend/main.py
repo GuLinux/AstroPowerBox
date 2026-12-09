@@ -312,29 +312,6 @@ async def set_power_source_type(request):
     return {'powerSourceType': payload.get('powerSourceType', 'AC')}
 
 
-@app.route('/api/config/pinout')
-async def get_pinout_config(request):
-    return board.get_pinout_selection()
-
-
-@app.route('/api/config/pinout', methods=['POST'])
-async def set_pinout_config(request):
-    payload = request.json or {}
-    pinout_file = payload.get('file', '')
-    try:
-        return board.set_pinout_file(pinout_file)
-    except ValueError as error:
-        return {'error': str(error)}, 400
-
-
-@app.route('/api/config/pinouts')
-async def get_pinout_files(request):
-    return {
-        'files': board.list_available_pinout_files(),
-        'current': board.get_pinout_selection(),
-    }
-
-
 @app.route('/api/events')
 @with_sse
 async def events(request, sse):

@@ -58,18 +58,16 @@ def test_config_loads_defaults_when_storage_is_empty():
     assert cfg.stations == []
     assert cfg.status_led_duty == 1.0
     assert cfg.fan_duty == 1.0
-    assert cfg.pinout_file == ''
     assert cfg.wlan_interface == ''
     assert cfg.pwm_output_startup == {}
 
 
-def test_config_save_persists_pinout_and_status_led():
+def test_config_save_persists_settings():
     storage = MemoryStorage()
     cfg = Config(storage)
 
     cfg.status_led_duty = 0.42
     cfg.fan_duty = 0.35
-    cfg.pinout_file = 'pinout_esp32_c3.json'
     cfg.wlan_interface = 'wlan1'
     cfg.pwm_output_startup = {
         'heater_0': {
@@ -86,15 +84,14 @@ def test_config_save_persists_pinout_and_status_led():
 
     assert storage.data['stLedDuty'] == 0.42
     assert storage.data['fanDuty'] == 0.35
-    assert storage.data['pinoutFile'] == 'pinout_esp32_c3.json'
+    assert 'pinoutFile' not in storage.data
     assert storage.data['wlanInterface'] == 'wlan1'
     assert storage.data['pwmOutputStartup']['heater_0']['mode'] == 'target_temperature'
     assert storage.data['pwmOutputStartup']['heater_0']['max_duty'] == 0.6
 
 
-def test_config_json_includes_pinout_file():
-    cfg = Config(MemoryStorage())
-    cfg.pinout_file = 'pinout_esp32_wroom_v1.json'
+def test_config_json_excludes_legacy_pinout_file():
+    cfg = Config(MemoryStorage({'pinoutFile': 'pinout_esp32_wroom_v1.json'}))
     cfg.fan_duty = 0.5
     cfg.pwm_output_startup = {
         'output_0': {
@@ -109,7 +106,7 @@ def test_config_json_includes_pinout_file():
     }
 
     payload = cfg.json
-    assert payload['pinoutFile'] == 'pinout_esp32_wroom_v1.json'
+    assert 'pinoutFile' not in payload
     assert payload['fanDuty'] == 0.5
     assert payload['pwmOutputStartup']['output_0']['max_duty'] == 0.4
 
