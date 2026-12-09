@@ -32,5 +32,15 @@ the old API must set `PINOUT_CONFIG_PATH` to that file before restarting.
 The old `pinoutFile` entry in saved configuration is ignored; other saved
 settings are preserved.
 
-The frontend targets the Arduino API. CPython's Wi-Fi routes, configuration
-payloads, and server-sent events are not yet aligned with it.
+The CPython frontend-facing routes use the Arduino API paths and JSON shapes,
+including five indexed Wi-Fi station slots and the `status` SSE event. Linux
+NetworkManager status is queried where available; simulator Wi-Fi status is
+simulated. Host-only or unsupported hardware values are not fabricated:
+ambient and power endpoints return an unavailable error, and status events
+carry `null` readings. The CPython history endpoint currently has no collected
+entries. USB-PD control is unsupported, while `/api/restart` restarts the
+CPython process.
+
+The `GET /api/info` response uses host platform and filesystem information.
+ESP32-only memory fields are `null`; these values are not comparable to the
+firmware's heap and sketch metrics.

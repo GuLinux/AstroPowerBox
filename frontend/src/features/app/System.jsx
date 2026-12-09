@@ -9,6 +9,12 @@ import { saveConfigAsync } from './configSlice';
 import { ConfirmModal } from '../../ConfirmModal';
 import { RestartModalButton } from './RestartModalButton';
 
+const getRatio = (value, total) => {
+    if (value === null || value === undefined || total === null || total === undefined || total === 0) {
+        return null;
+    }
+    return value / total;
+};
 
 export const System = () => {
     const dispatch = useDispatch();
@@ -46,15 +52,15 @@ export const System = () => {
                     </td>
                     <td>
                         <Number value={appInfo.mem.freeHeap} formatFunction={formatSize} />{" "}
-                        (<Number value={appInfo.mem.freeHeap/appInfo.mem.heapSize} formatFunction={formatPercentage} />)
+                        (<Number value={getRatio(appInfo.mem.freeHeap, appInfo.mem.heapSize)} formatFunction={formatPercentage} />)
                     </td>
                     <td>
                         <Number value={appInfo.mem.usedHeap} formatFunction={formatSize} />{" "}
-                        (<Number value={appInfo.mem.usedHeap/appInfo.mem.heapSize} formatFunction={formatPercentage} />)
+                        (<Number value={getRatio(appInfo.mem.usedHeap, appInfo.mem.heapSize)} formatFunction={formatPercentage} />)
                     </td>
                     <td>
                         <Number value={appInfo.mem.maxAllocHeap} formatFunction={formatSize} />{" "}
-                        (<Number value={appInfo.mem.maxAllocHeap/appInfo.mem.heapSize} formatFunction={formatPercentage} />)
+                        (<Number value={getRatio(appInfo.mem.maxAllocHeap, appInfo.mem.heapSize)} formatFunction={formatPercentage} />)
                     </td>
                 </tr>
             </tbody>
@@ -99,7 +105,7 @@ export const System = () => {
                 </tr>
                 <tr>
                     <th scope="row">Frequency</th>
-                    <td>{appInfo.esp.cpuFreqMHz} MHz</td>
+                    <td><Number value={appInfo.esp.cpuFreqMHz} /> MHz</td>
                 </tr>
             </tbody>
         </Table>

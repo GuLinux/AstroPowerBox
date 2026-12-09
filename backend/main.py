@@ -1,7 +1,10 @@
 from microdot import Microdot, send_file
 from microdot.sse import with_sse
 import logging
+import math
 import os
+import platform
+import sys
 import time
 from board_compat import asyncio, server_port, server_debug
 from board import Board
@@ -13,6 +16,38 @@ app = Microdot()
 if server_debug:
     logging.basicConfig(level=logging.DEBUG)
 board = Board()
+_started_at = time.monotonic()
+_WIFI_STATION_SLOTS = 5
+
+
+def _api_error(status: str, message: str, http_status: int):
+    return {'status': status, 'error': message}, http_status
+
+
+def _config_payload() -> dict:
+    payload = dict(board.config.json)
+    if not board.has_fan_output():
+        payload.pop('fanDuty', None)
+    return payload
+
+
+def _wifi_config_payload() -> dict:
+    return board.config.wifi_json
+
+
+def _status_event_payload() -> dict:
+    return {
+        'ambient': None,
+        'power': {
+            'busVoltage': None,
+            'current': None,
+            'power': None,
+            'shuntVoltage': None,
+            'charge': None,
+        },
+        'pwmOutputs': _pwm_outputs_payload()['pwmOutputs'],
+        'app': {'uptime': time.monotonic() - _started_at},
+    }
 
 
 class SSEBroadcaster:
@@ -46,7 +81,7 @@ class SSEBroadcaster:
 
 
 sse_broadcaster = SSEBroadcaster()
-board.on_pin_update(lambda update: sse_broadcaster.publish('pins', update))
+board.on_pin_update(lambda _update: sse_broadcaster.publish('status', _status_event_payload()))
 
 
 def _clamp_duty(value) -> float:
@@ -74,6 +109,20 @@ def _clamp_range(value, minimum: float, maximum: float, default: float) -> float
     return max(minimum, min(maximum, parsed))
 
 
+def _payload_float(payload: dict, key: str, minimum: float, maximum: float, required: bool = False) -> float | None:
+    if key not in payload:
+        if required:
+            raise ValueError(f'{key} is required')
+        return None
+    value = payload[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f'{key} must be a number')
+    parsed = float(value)
+    if not math.isfinite(parsed) or not minimum <= parsed <= maximum:
+        raise ValueError(f'{key} must be between {minimum:g} and {maximum:g}')
+    return parsed
+
+
 def _build_startup_profile(payload: dict, duty: float, current_state: dict) -> dict:
     mode = str(payload.get('mode') or ('fixed' if bool(current_state.get('on', False)) else 'off'))
     if mode == 'off':
@@ -87,9 +136,9 @@ def _build_startup_profile(payload: dict, duty: float, current_state: dict) -> d
         'duty': duty,
         'max_duty': max_duty,
         'min_duty': min_duty,
-        'target_temperature': _optional_float(payload.get('target_temperature')),
-        'dewpoint_offset': _optional_float(payload.get('dewpoint_offset')),
-        'ramp_offset': _clamp_range(payload.get('ramp_offset', 0.0), 0.0, 5.0, 0.0),
+        'target_temperature': _optional_float(payload.get('target_temperature')) if mode == 'target_temperature' else None,
+        'dewpoint_offset': _optional_float(payload.get('dewpoint_offset')) if mode == 'dewpoint' else None,
+        'ramp_offset': _clamp_range(payload.get('ramp_offset', 0.0), 0.0, 20.0, 0.0),
     }
 
 
@@ -131,20 +180,26 @@ def _pwm_outputs_payload() -> dict:
             ramp_offset = _optional_float(startup_profile.get('ramp_offset'))
             ramp_offset = 0.0 if ramp_offset is None else max(0.0, ramp_offset)
 
-        pwm_outputs.append({
+        pwm_output = {
             'type': 'heater' if state.get('role') == 'heater' else 'output',
             'active': bool(state.get('on', False)),
             'duty': _clamp_duty(state.get('duty', 0.0)),
             'mode': mode,
             'max_duty': max_duty,
-            'min_duty': min_duty,
             'apply_at_startup': apply_at_startup,
-            'target_temperature': target_temperature,
-            'dewpoint_offset': dewpoint_offset,
-            'ramp_offset': ramp_offset,
-            'temperature': state.get('temperature'),
-            'has_temperature': board.has_temperature_sensor(pin_id),
-        })
+            'has_temperature': state.get('temperature') is not None,
+        }
+        temperature = state.get('temperature')
+        if temperature is not None:
+            pwm_output['temperature'] = temperature
+        if mode in ('target_temperature', 'dewpoint'):
+            pwm_output['min_duty'] = min_duty
+            pwm_output['ramp_offset'] = ramp_offset
+        if mode == 'target_temperature' and target_temperature is not None:
+            pwm_output['target_temperature'] = target_temperature
+        if mode == 'dewpoint' and dewpoint_offset is not None:
+            pwm_output['dewpoint_offset'] = dewpoint_offset
+        pwm_outputs.append(pwm_output)
     return {'pwmOutputs': pwm_outputs}
 
 def try_send_file(path):
@@ -165,52 +220,85 @@ async def asset(request, path):
 @app.route('/api/config/write', methods=['POST'])
 async def write_config(request):
     board.config.save()
-    return board.config.json
+    return _config_payload()
 
-@app.route('/api/config/wifi/station', methods=['POST', 'DELETE'])
+@app.route('/api/config/station', methods=['POST', 'DELETE'])
 async def set_wifi_stations(request):
-    method = request.method
-    index = request.json['index']
-    if method == 'POST':
-        if index == -1:
-            board.config.stations.append(WiFi.from_json(request.json))
-        else:
-            board.config.stations[index] = WiFi.from_json(request.json)
-    elif method == 'DELETE':
-        if 0 <= index < len(board.config.stations):
-            del board.config.stations[index]
-    else:
-        return {'error': 'Invalid method'}, 400
-    return WiFi.to_json_list(board.config.stations)
+    payload = request.json
+    if not isinstance(payload, dict):
+        return _api_error('bad_request', 'request body must be an object', 400)
+    index = payload.get('index')
+    if isinstance(index, bool) or not isinstance(index, int):
+        return _api_error('bad_request', 'index must be an integer', 400)
+    if not 0 <= index < _WIFI_STATION_SLOTS:
+        return _api_error('bad_request', 'index is outside the configured station slots', 400)
 
-@app.route('/api/config/wifi/accessPoint', methods=['POST'])
+    stations = board.config.stations
+    stations.extend(WiFi('', '') for _ in range(_WIFI_STATION_SLOTS - len(stations)))
+    if request.method == 'POST':
+        try:
+            station = WiFi.from_api_json(payload)
+        except (KeyError, TypeError, ValueError) as error:
+            return _api_error('bad_request', str(error), 400)
+        if not station.ssid:
+            return _api_error('bad_request', 'essid must not be empty', 400)
+        stations[index] = station
+    else:
+        stations[index] = WiFi('', '')
+    board.config.stations = stations
+    return _wifi_config_payload()
+
+@app.route('/api/config/accessPoint', methods=['POST', 'DELETE'])
 async def set_wifi_access_point(request):
-    board.config.ap= WiFi.from_json(request.json)
-    return board.config.ap.json
+    if request.method == 'DELETE':
+        board.config.ap = WiFi('', '')
+    else:
+        payload = request.json
+        if not isinstance(payload, dict):
+            return _api_error('bad_request', 'request body must be an object', 400)
+        try:
+            board.config.ap = WiFi.from_api_json(payload)
+        except (KeyError, TypeError, ValueError) as error:
+            return _api_error('bad_request', str(error), 400)
+        if not board.config.ap.ssid:
+            return _api_error('bad_request', 'essid must not be empty', 400)
+    return _wifi_config_payload()
 
 @app.route('/api/config/statusLedDuty', methods=['POST'])
 async def set_status_led_duty(request):
-    board.config.status_led_duty = request.json['duty']
-    return board.config.json
+    payload = request.json
+    if not isinstance(payload, dict):
+        return _api_error('bad_request', 'request body must be an object', 400)
+    try:
+        duty = _payload_float(payload, 'duty', 0.0, 1.0, required=True)
+    except ValueError as error:
+        return _api_error('bad_request', str(error), 400)
+    if duty is None:
+        return _api_error('bad_request', 'duty is required', 400)
+    board.config.status_led_duty = duty
+    return {'status': 'ok', 'duty': duty}
 
 @app.route('/api/config')
 async def get_config(request):
-    return board.config.json
+    return _config_payload()
 
 
 @app.route('/api/status')
 async def get_status(request):
     return {
+        'status': 'ok',
+        'uptime': time.monotonic() - _started_at,
         'has_power_monitor': False,
         'has_ambient_sensor': False,
-        'status': 'ok',
+        'has_serial': False,
+        'pdVoltageRequested': board.config.pd_voltage,
     }
 
 
 @app.route('/api/history')
 async def get_history(request):
     return {
-        'now': int(time.time()),
+        'now': int(time.monotonic() - _started_at),
         'entries': [],
     }
 
@@ -222,53 +310,77 @@ async def get_info(request):
     free_space = stat.f_bfree * stat.f_frsize
 
     return {
+        'status': 'ok',
         'mem': {
-            'heapSize': 0,
-            'freeHeap': 0,
-            'usedHeap': 0,
-            'maxAllocHeap': 0,
+            'heapSize': None,
+            'freeHeap': None,
+            'usedHeap': None,
+            'maxAllocHeap': None,
+            'freePsRam': None,
+            'psRamSize': None,
+            'usedPsRam': None,
+            'maxAllocPsRam': None,
         },
         'sketch': {
             'totalSpace': total_space,
             'size': total_space - free_space,
-            'MD5': '',
+            'MD5': None,
+            'sdkVersion': platform.platform(),
         },
         'esp': {
             'chipModel': os.uname().machine,
             'chipCores': os.cpu_count() or 1,
-            'cpuFreqMHz': 0,
+            'cpuFreqMHz': None,
         },
     }
 
 
 @app.route('/api/restart', methods=['POST'])
 async def restart(request):
-    return {'restarting': False}
+    asyncio.create_task(_restart_process())
+    return {'status': 'restarting'}
+
+
+async def _restart_process():
+    await asyncio.sleep(0.25)
+    try:
+        os.execv(sys.executable, [sys.executable, *sys.argv])
+    except OSError:
+        logger.exception('Failed to restart CPython backend')
 
 
 @app.route('/api/wifi/connect', methods=['POST'])
 async def reconnect_wifi(request):
     await board.wifi_manager.connect_stations()
-    return {'ok': True}
+    return _wifi_config_payload()
+
+
+@app.route('/api/wifi')
+async def get_wifi_status(request):
+    return {
+        'status': 'ok',
+        'wifi': await board.wifi_manager.get_api_status(),
+    }
 
 
 @app.route('/api/pwmOutputs')
 async def get_pwm_outputs(request):
-    return _pwm_outputs_payload()
+    return {'status': 'ok', **_pwm_outputs_payload()}
 
 
 @app.route('/api/pwmOutput', methods=['POST'])
 async def set_pwm_output(request):
-    payload = request.json or {}
+    payload = request.json
+    if not isinstance(payload, dict):
+        return _api_error('bad_request', 'request body must be an object', 400)
 
-    try:
-        index = int(payload.get('index', -1))
-    except (TypeError, ValueError):
-        return {'error': 'index must be an integer'}, 400
+    index = payload.get('index')
+    if isinstance(index, bool) or not isinstance(index, int):
+        return _api_error('bad_request', 'index must be an integer', 400)
 
     pin_ids = _pwm_control_pin_ids()
     if index < 0 or index >= len(pin_ids):
-        return {'error': f'Invalid pwm output index: {index}'}, 400
+        return _api_error('bad_request', f'Invalid pwm output index: {index}', 400)
 
     pin_id = pin_ids[index]
     output_pin = board.output_pins[pin_id]
@@ -276,14 +388,30 @@ async def set_pwm_output(request):
     logger.debug(f'Setting PWM output for pin {pin_id}-{output_pin} with payload: {payload}')
 
     mode = payload.get('mode')
+    if mode not in ('off', 'fixed', 'dewpoint', 'target_temperature'):
+        return _api_error('bad_request', 'mode is required and must be supported', 400)
+    try:
+        max_duty = _payload_float(payload, 'max_duty', 0.0, 1.0, required=mode != 'off')
+        if mode == 'dewpoint':
+            _payload_float(payload, 'dewpoint_offset', -30.0, 30.0, required=True)
+            _payload_float(payload, 'min_duty', 0.0, 1.0)
+            _payload_float(payload, 'ramp_offset', 0.0, 20.0)
+        elif mode == 'target_temperature':
+            _payload_float(payload, 'target_temperature', -50.0, 50.0, required=True)
+            _payload_float(payload, 'min_duty', 0.0, 1.0)
+            _payload_float(payload, 'ramp_offset', 0.0, 20.0)
+    except ValueError as error:
+        return _api_error('bad_request', str(error), 400)
+
+    if mode in ('dewpoint', 'target_temperature') and not board.has_temperature_sensor(pin_id):
+        return _api_error('internal_error', 'PWM output has no temperature sensor', 500)
+
     if mode == 'off':
         duty = 0.0
-    elif 'max_duty' in payload:
-        duty = _clamp_duty(payload.get('max_duty'))
-    elif 'duty' in payload:
-        duty = _clamp_duty(payload.get('duty'))
     else:
-        duty = _clamp_duty(getattr(output_pin, 'duty', 0.0))
+        if max_duty is None:
+            return _api_error('bad_request', 'max_duty is required', 400)
+        duty = max_duty
 
     if output_pin.is_pwm:
         logger.debug(f'Setting duty cycle for PWM output pin {pin_id} to {duty}')
@@ -296,27 +424,58 @@ async def set_pwm_output(request):
         startup_profile = _build_startup_profile(payload, duty, current_state)
         board.set_pwm_output_startup(pin_id, startup_profile, bool(payload.get('apply_at_startup')))
 
-    return _pwm_outputs_payload()
+    return {'status': 'ok', **_pwm_outputs_payload()}
 
 
 @app.route('/api/config/fanDuty', methods=['POST'])
 async def set_fan_duty(request):
-    payload = request.json or {}
-    board.set_fan_duty(_clamp_duty(payload.get('duty')))
-    return board.config.json
+    if not board.has_fan_output():
+        return _api_error('not_found', 'Fan control not supported on this hardware', 404)
+    payload = request.json
+    if not isinstance(payload, dict):
+        return _api_error('bad_request', 'request body must be an object', 400)
+    try:
+        duty = _payload_float(payload, 'duty', 0.0, 1.0, required=True)
+    except ValueError as error:
+        return _api_error('bad_request', str(error), 400)
+    if duty is None:
+        return _api_error('bad_request', 'duty is required', 400)
+    board.set_fan_duty(duty)
+    return {'status': 'ok', 'duty': duty}
 
 
 @app.route('/api/config/powerSourceType', methods=['POST'])
 async def set_power_source_type(request):
-    payload = request.json or {}
-    return {'powerSourceType': payload.get('powerSourceType', 'AC')}
+    payload = request.json
+    if not isinstance(payload, dict):
+        return _api_error('bad_request', 'request body must be an object', 400)
+    power_source_type = payload.get('powerSourceType')
+    if power_source_type not in ('AC', 'lipo_3c'):
+        return _api_error('bad_request', 'Invalid power source type', 400)
+    board.config.power_source_type = power_source_type
+    return {'status': 'ok', 'powerSourceType': power_source_type}
+
+
+@app.route('/api/config/pdVoltage', methods=['POST'])
+async def set_pd_voltage(request):
+    return _api_error('not_found', 'USB PD control is not supported on CPython', 404)
+
+
+@app.route('/api/ambient')
+async def get_ambient(request):
+    return _api_error('internal_error', 'Ambient reading not available', 500)
+
+
+@app.route('/api/power')
+async def get_power(request):
+    return _api_error('internal_error', 'Power reading not available', 500)
 
 
 @app.route('/api/events')
 @with_sse
 async def events(request, sse):
     queue = sse_broadcaster.subscribe()
-    await sse.send(board.pin_event_snapshot(), event='pins')
+    await sse.send(_status_event_payload(), event='status')
     try:
         while True:
             message = await queue.get()
@@ -327,7 +486,14 @@ async def events(request, sse):
 async def main():
     await board.start()
     await board.wifi_manager.connect_stations()
+    asyncio.create_task(_publish_status_events())
     await app.start_server(port=server_port, debug=server_debug)
+
+
+async def _publish_status_events():
+    while True:
+        sse_broadcaster.publish('status', _status_event_payload())
+        await asyncio.sleep(1)
 
 if __name__ == '__main__':
     asyncio.run(main())

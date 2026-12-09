@@ -99,6 +99,19 @@ class NetworkManager:
             raise RuntimeError(f'Unknown NetworkManager device state: {status_code}')
         return state
 
+    async def get_ipv4_details(self, device: str) -> tuple[str, str]:
+        details = await self._run_nmcli_fields(
+            ('IP4.ADDRESS[1]', 'IP4.GATEWAY'),
+            'device',
+            'show',
+            device,
+        )
+        if not details:
+            return 'N/A', 'N/A'
+        address = details[0].get('IP4.ADDRESS[1]', '')
+        gateway = details[0].get('IP4.GATEWAY', '')
+        return address.split('/')[0] or 'N/A', gateway or 'N/A'
+
     async def wait_until_ready(self, attempts: int = 30, delay: float = 1.0) -> bool:
         for _ in range(attempts):
             try:

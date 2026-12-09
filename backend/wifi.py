@@ -29,10 +29,26 @@ class WiFi:
             'psk': self.psk,
         }
 
+    @property
+    def api_json(self) -> 'dict':
+        return {
+            'essid': self.ssid,
+            'psk': self.psk or '',
+        }
+
     @classmethod
     def from_json(cls, json: 'dict') -> 'WiFi':
         check_required_keys(['ssid'], json)
         return WiFi(json['ssid'], json.get('psk', None))
+
+    @classmethod
+    def from_api_json(cls, json: 'dict') -> 'WiFi':
+        if not isinstance(json, dict):
+            raise ValueError('Wi-Fi configuration must be an object')
+        check_required_keys(['essid', 'psk'], json)
+        if not isinstance(json['essid'], str) or not isinstance(json['psk'], str):
+            raise ValueError('Wi-Fi essid and psk must be strings')
+        return WiFi(json['essid'], json['psk'])
 
     @classmethod
     def from_json_list(cls, json: 'list') -> 'list[WiFi]':

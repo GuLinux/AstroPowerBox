@@ -55,6 +55,15 @@ def test_frontend_api_calls_match_esp32_routes():
         'saveWiFiStationConfig': ('/api/config/station', 'POST'),
         'removeWiFiStationConfig': ('/api/config/station', 'DELETE'),
         'setStatusLedDuty': ('/api/config/statusLedDuty', 'POST'),
+        'setFanDuty': ('/api/config/fanDuty', 'POST'),
+        'setPowerSourceType': ('/api/config/powerSourceType', 'POST'),
+        'fetchHistory': ('/api/history', 'GET'),
+        'fetchPWMOutputs': ('/api/pwmOutputs', 'GET'),
+        'fetchStatus': ('/api/status', 'GET'),
+        'fetchAppInfo': ('/api/info', 'GET'),
+        'fetchRestart': ('/api/restart', 'POST'),
+        'fetchReconnectWiFi': ('/api/wifi/connect', 'POST'),
+        'setPWMOutput': ('/api/pwmOutput', 'POST'),
     }
 
     for call_name, expected in implemented_contract.items():
@@ -82,7 +91,6 @@ def test_frontend_sse_contract_matches_esp32_event_name():
     assert 'this->events.send(eventsString.data(), "status"' in esp32_text
 
 
-@pytest.mark.xfail(strict=True, reason='CPython Wi-Fi routes are not aligned with the Arduino frontend yet')
 def test_frontend_wifi_calls_match_cpython_routes():
     backend_routes = _parse_backend_routes()
     frontend_calls = _parse_frontend_calls()
@@ -92,7 +100,16 @@ def test_frontend_wifi_calls_match_cpython_routes():
         assert method in backend_routes.get(path, set()), f'Missing CPython route: {method} {path}'
 
 
-@pytest.mark.xfail(strict=True, reason='CPython does not publish Arduino status events yet')
+def test_frontend_calls_match_cpython_routes():
+    backend_routes = _parse_backend_routes()
+    frontend_calls = _parse_frontend_calls()
+
+    for path, method in frontend_calls.values():
+        assert method in backend_routes.get(path, set()), f'Missing CPython route: {method} {path}'
+
+
 def test_frontend_status_event_matches_cpython():
     backend_text = BACKEND_MAIN.read_text()
-    assert "event='status'" in backend_text or "publish('status'" in backend_text
+    assert "event='status'" in backend_text
+    assert "'pwmOutputs'" in backend_text
+    assert "'app'" in backend_text

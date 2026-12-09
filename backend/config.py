@@ -1,4 +1,3 @@
-from utils import check_required_keys
 from protocols.config_storage import ConfigStorage
 import protocols.config
 from wifi import WiFi
@@ -10,6 +9,8 @@ class Config(protocols.config.Config):
     _stations: list[WiFi]
     _wlan_interface: str
     _pwm_output_startup: dict[str, dict]
+    _pd_voltage: int
+    _power_source_type: str
 
     def __init__(self, storage: ConfigStorage):
         self.storage = storage
@@ -64,20 +65,52 @@ class Config(protocols.config.Config):
         self._pwm_output_startup = pwm_output_startup
 
     @property
+    def pd_voltage(self) -> int:
+        return self._pd_voltage
+
+    @pd_voltage.setter
+    def pd_voltage(self, pd_voltage: int) -> None:
+        self._pd_voltage = pd_voltage
+
+    @property
+    def power_source_type(self) -> str:
+        return self._power_source_type
+
+    @power_source_type.setter
+    def power_source_type(self, power_source_type: str) -> None:
+        self._power_source_type = power_source_type
+
+    @property
+    def wifi_json(self) -> dict:
+        stations = self._stations[:5]
+        stations.extend(WiFi('', '') for _ in range(5 - len(stations)))
+        return {
+            'status': 'ok',
+            'accessPoint': self._ap.api_json,
+            'stations': [station.api_json for station in stations],
+            'retries': 3,
+            'reconnectOnDisconnect': True,
+        }
+
+    @property
     def json(self) -> dict:
         return {
-            'ap': self.ap.json if self.ap else None,
-            'stations': WiFi.to_json_list(self._stations),
-            'statusLedDuty': self._status_led_duty,
+            **self.wifi_json,
+            'ledDuty': self._status_led_duty,
             'fanDuty': self._fan_duty,
-            'wlanInterface': self._wlan_interface,
-            'pwmOutputStartup': self._pwm_output_startup,
+            'pdVoltage': self._pd_voltage,
+            'powerSourceType': self._power_source_type,
         }
 
     def load(self) -> None:
-        self._ap, self._stations = self.storage.load_wifi()
-        self._status_led_duty = self.storage.load_float('stLedDuty', default=1) or 1.0
-        self._fan_duty = self.storage.load_float('fanDuty', default=1) or 1.0
+        self._ap, stations = self.storage.load_wifi()
+        self._stations = stations[:5]
+        status_led_duty = self.storage.load_float('stLedDuty', default=1.0)
+        fan_duty = self.storage.load_float('fanDuty', default=1.0)
+        self._status_led_duty = 1.0 if status_led_duty is None else float(status_led_duty)
+        self._fan_duty = 1.0 if fan_duty is None else float(fan_duty)
+        self._pd_voltage = self.storage.load_int('pdVoltage', default=0) or 0
+        self._power_source_type = self.storage.load_str('powerSourceType', default='AC') or 'AC'
         self._wlan_interface = self.storage.load_str('wlanInterface', default='') or ''
         startup_raw = self.storage.load_json('pwmOutputStartup', default={}) or {}
         self._pwm_output_startup = {}
@@ -104,6 +137,8 @@ class Config(protocols.config.Config):
         self.storage.save_wifi(self._stations, self._ap)
         self.storage.save_float('stLedDuty', self._status_led_duty)
         self.storage.save_float('fanDuty', self._fan_duty)
+        self.storage.save_int('pdVoltage', self._pd_voltage)
+        self.storage.save_str('powerSourceType', self._power_source_type)
         self.storage.save_str('wlanInterface', self._wlan_interface)
         self.storage.save_json('pwmOutputStartup', self._pwm_output_startup)
 

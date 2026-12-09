@@ -15,6 +15,9 @@ class WiFiManager(Protocol):
     async def connect_stations(self, connect_ap_on_failure: bool = True):
         raise NotImplementedError()
 
+    async def get_api_status(self) -> dict:
+        raise NotImplementedError()
+
     async def start_ap(self):
         raise NotImplementedError()
 

@@ -63,10 +63,11 @@ def _import_main(monkeypatch):
                 status_led_duty=1.0,
                 fan_duty=1.0,
                 json={
-                    'statusLedDuty': 1.0,
+                    'status': 'ok',
+                    'ledDuty': 1.0,
                     'fanDuty': 1.0,
-                    'ap': {'ssid': 'AstroPowerBox', 'psk': 'astropowerbox'},
-                    'stations': [],
+                    'accessPoint': {'essid': 'AstroPowerBox', 'psk': 'astropowerbox'},
+                    'stations': [{'essid': '', 'psk': ''}] * 5,
                 },
                 save=lambda: None,
             )
@@ -142,11 +143,11 @@ class _FakeConfig:
     @property
     def json(self):
         return {
-            'statusLedDuty': self._status_led_duty,
+            'status': 'ok',
+            'ledDuty': self._status_led_duty,
             'fanDuty': self._fan_duty,
-            'pwmOutputStartup': self._pwm_output_startup,
-            'ap': {'ssid': 'AstroPowerBox', 'psk': 'astropowerbox'},
-            'stations': [],
+            'accessPoint': {'essid': 'AstroPowerBox', 'psk': 'astropowerbox'},
+            'stations': [{'essid': '', 'psk': ''}] * 5,
         }
 
     def save(self):
@@ -161,6 +162,9 @@ class _FakeBoard:
     def set_fan_duty(self, duty):
         self.last_set_fan_duty = duty
         self.config.fan_duty = duty
+
+    def has_fan_output(self):
+        return True
 
     def set_pwm_output_startup(self, pin_id, profile, apply_at_startup):
         if apply_at_startup:
@@ -206,7 +210,7 @@ class _FakePWMBoard:
         return {'pins': list(self.pin_states.values())}
 
     def has_temperature_sensor(self, _pin_id):
-        return False
+        return True
 
     def set_pwm_output_startup(self, pin_id, profile, apply_at_startup):
         if apply_at_startup:
@@ -215,24 +219,22 @@ class _FakePWMBoard:
             self.config.pwm_output_startup.pop(pin_id, None)
 
 
-def test_set_status_led_duty_returns_full_config_payload(monkeypatch):
+def test_set_status_led_duty_returns_duty_payload(monkeypatch):
     main = _import_main(monkeypatch)
     main.board = _FakeBoard()
 
     payload = asyncio.run(main.set_status_led_duty(_Request({'duty': 0.33})))
-    assert payload['statusLedDuty'] == 0.33
-    assert 'pinoutFile' not in payload
+    assert payload == {'status': 'ok', 'duty': 0.33}
 
 
-def test_set_fan_duty_returns_full_config_payload(monkeypatch):
+def test_set_fan_duty_returns_duty_payload(monkeypatch):
     main = _import_main(monkeypatch)
     fake_board = _FakeBoard()
     main.board = fake_board
 
     payload = asyncio.run(main.set_fan_duty(_Request({'duty': 0.21})))
     assert fake_board.last_set_fan_duty == 0.21
-    assert payload['fanDuty'] == 0.21
-    assert 'pinoutFile' not in payload
+    assert payload == {'status': 'ok', 'duty': 0.21}
 
 
 def test_set_pwm_output_can_persist_apply_at_startup(monkeypatch):
@@ -257,10 +259,13 @@ def test_set_pwm_output_can_persist_apply_at_startup(monkeypatch):
     assert startup['max_duty'] == 0.6
     assert startup['min_duty'] == 0.2
     assert startup['target_temperature'] == 22.0
-    assert startup['dewpoint_offset'] == 4.0
+    assert startup['dewpoint_offset'] is None
+    assert startup['target_temperature'] == 22.0
     assert startup['ramp_offset'] == 1.5
     assert payload['pwmOutputs'][0]['apply_at_startup'] is True
     assert payload['pwmOutputs'][0]['mode'] == 'target_temperature'
+    assert payload['status'] == 'ok'
+    assert 'dewpoint_offset' not in payload['pwmOutputs'][0]
 
 
 def test_set_pwm_output_can_clear_apply_at_startup(monkeypatch):
@@ -279,7 +284,13 @@ def test_set_pwm_output_can_clear_apply_at_startup(monkeypatch):
         }
     }
 
-    payload = asyncio.run(main.set_pwm_output(_Request({'index': 0, 'mode': 'fixed', 'duty': 0.4, 'apply_at_startup': False})))
+    payload = asyncio.run(main.set_pwm_output(_Request({
+        'index': 0,
+        'mode': 'fixed',
+        'max_duty': 0.4,
+        'duty': 0.4,
+        'apply_at_startup': False,
+    })))
 
     assert main.board.config.pwm_output_startup == {}
     assert payload['pwmOutputs'][0]['apply_at_startup'] is False
@@ -292,14 +303,20 @@ def test_write_config_triggers_save(monkeypatch):
 
     payload = asyncio.run(main.write_config(_Request()))
     assert fake_board.config._save_calls == 1
-    assert payload['statusLedDuty'] == 1.0
+    assert payload['ledDuty'] == 1.0
 
 
 def test_set_pwm_output_ignores_active_input_flag(monkeypatch):
     main = _import_main(monkeypatch)
     main.board = _FakePWMBoard()
 
-    payload = asyncio.run(main.set_pwm_output(_Request({'index': 0, 'mode': 'fixed', 'active': False, 'duty': 0.6})))
+    payload = asyncio.run(main.set_pwm_output(_Request({
+        'index': 0,
+        'mode': 'fixed',
+        'active': False,
+        'max_duty': 0.6,
+        'duty': 0.6,
+    })))
 
     assert main.board.output_pins['output_0'].duty == 0.6
     assert payload['pwmOutputs'][0]['duty'] == 0.6
@@ -316,3 +333,29 @@ def test_set_pwm_output_mode_off_forces_output_off(monkeypatch):
     assert main.board.output_pins['output_0'].duty == 0.0
     assert payload['pwmOutputs'][0]['duty'] == 0.0
     assert payload['pwmOutputs'][0]['active'] is False
+
+
+def test_set_pwm_output_rejects_out_of_range_duty(monkeypatch):
+    main = _import_main(monkeypatch)
+    main.board = _FakePWMBoard()
+
+    payload, status = asyncio.run(main.set_pwm_output(_Request({
+        'index': 0,
+        'mode': 'fixed',
+        'max_duty': 1.5,
+    })))
+
+    assert status == 400
+    assert payload['status'] == 'bad_request'
+
+
+def test_restart_returns_arduino_response_and_schedules_process_restart(monkeypatch):
+    main = _import_main(monkeypatch)
+    scheduled = []
+    monkeypatch.setattr(main.asyncio, 'create_task', scheduled.append)
+
+    payload = asyncio.run(main.restart(_Request()))
+
+    assert payload == {'status': 'restarting'}
+    assert len(scheduled) == 1
+    scheduled[0].close()

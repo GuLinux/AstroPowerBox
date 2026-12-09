@@ -1,6 +1,7 @@
 import asyncio
 from types import SimpleNamespace
 
+from boards.cpython.net.networkmanager import NetworkManager
 from boards.cpython.wifi_manager import WiFiManager
 from wifi import WiFi
 
@@ -13,12 +14,16 @@ class _NetworkManager:
         connect_result=True,
         active_connection='apb-Home',
         active_connections=None,
+        device_state=NetworkManager.DeviceState.ACTIVATED,
+        ip_details=('192.168.1.5', '192.168.1.1'),
     ):
         self.device = device
         self.apply_result = apply_result
         self.connect_result = connect_result
         self.active_connection = active_connection
         self.active_connections = active_connections or []
+        self.device_state = device_state
+        self.ip_details = ip_details
         self.calls = []
 
     async def get_wifi_device(self, preferred_device=None):
@@ -30,6 +35,12 @@ class _NetworkManager:
         if self.active_connections:
             return self.active_connections.pop(0)
         return self.active_connection
+
+    async def get_device_status(self, device):
+        return self.device_state
+
+    async def get_ipv4_details(self, device):
+        return self.ip_details
 
     async def disconnect_device(self, device):
         self.calls.append(('disconnect_device', device))
@@ -116,3 +127,36 @@ def test_start_ap_connects_and_reports_configured_ssid():
 
     assert ('connect_station', 'apb-ap', 'wlan0') in network_manager.calls
     assert started == [config.ap.ssid]
+
+
+def test_get_api_status_reports_active_station_and_address():
+    manager, _ = _new_manager()
+    manager.network_manager = _NetworkManager(active_connection='apb-Home')
+
+    assert asyncio.run(manager.get_api_status()) == {
+        'status': 'Station',
+        'essid': 'Home',
+        'ip': '192.168.1.5',
+        'gateway': '192.168.1.1',
+    }
+
+
+def test_get_api_status_reports_access_point():
+    manager, config = _new_manager()
+    manager.network_manager = _NetworkManager(active_connection='apb-ap')
+
+    status = asyncio.run(manager.get_api_status())
+
+    assert status['status'] == 'AccessPoint'
+    assert status['essid'] == config.ap.ssid
+
+
+def test_connect_stations_ignores_empty_station_slots():
+    manager, config = _new_manager([WiFi('', ''), WiFi('Home', 'secret'), WiFi('', '')])
+    network_manager = _NetworkManager(active_connections=[None, 'apb-Home'])
+    manager.network_manager = network_manager
+
+    asyncio.run(manager.connect_stations())
+
+    configured_stations = next(call[3] for call in network_manager.calls if call[0] == 'apply_wifi_config')
+    assert [station.ssid for station in configured_stations] == ['Home']

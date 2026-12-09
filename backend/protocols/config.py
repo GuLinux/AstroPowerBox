@@ -23,6 +23,10 @@ class Config(Protocol):
         raise NotImplementedError() 
 
     @property
+    def wifi_json(self) -> dict:
+        raise NotImplementedError()
+
+    @property
     def status_led_duty(self) -> float:
         raise NotImplementedError()
     
@@ -36,6 +40,22 @@ class Config(Protocol):
 
     @fan_duty.setter
     def fan_duty(self, duty: float) -> None:
+        raise NotImplementedError()
+
+    @property
+    def pd_voltage(self) -> int:
+        raise NotImplementedError()
+
+    @pd_voltage.setter
+    def pd_voltage(self, pd_voltage: int) -> None:
+        raise NotImplementedError()
+
+    @property
+    def power_source_type(self) -> str:
+        raise NotImplementedError()
+
+    @power_source_type.setter
+    def power_source_type(self, power_source_type: str) -> None:
         raise NotImplementedError()
 
     @property
