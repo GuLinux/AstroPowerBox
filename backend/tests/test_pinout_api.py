@@ -136,6 +136,51 @@ def test_pinout_routes_absent_and_config_responses_exclude_old_selection(monkeyp
         history = await client.get('/api/history')
         assert history.status_code == 200
         assert set(history.json) == {'now', 'entries'}
+        assert history.json['entries'] == []
+
+        monkeypatch.setattr(main, '_status_event_payload', lambda: {
+            'ambient': None,
+            'power': {
+                'busVoltage': None,
+                'current': None,
+                'power': None,
+                'shuntVoltage': None,
+                'charge': None,
+            },
+            'pwmOutputs': [
+                {'active': True, 'duty': 0.4, 'temperature': 12.5},
+                {'active': False, 'duty': 0.6},
+            ],
+            'app': {'uptime': 3.8},
+        })
+        main._record_history_entry()
+        history = await client.get('/api/history')
+        assert history.json['entries'] == [{
+            'uptime': 3,
+            'ambientTemperature': None,
+            'ambientHumidity': None,
+            'ambientDewpoint': None,
+            'pwmOutputs': [
+                {'duty': 0.4, 'temperature': 12.5},
+                {'duty': 0.0, 'temperature': None},
+            ],
+            'busVoltage': None,
+            'power': None,
+            'current': None,
+        }]
+
+        for uptime in range(301):
+            monkeypatch.setattr(main, '_status_event_payload', lambda uptime=uptime: {
+                'ambient': None,
+                'power': {'busVoltage': None, 'current': None, 'power': None},
+                'pwmOutputs': [],
+                'app': {'uptime': uptime},
+            })
+            main._record_history_entry()
+        history = await client.get('/api/history')
+        assert len(history.json['entries']) == 300
+        assert history.json['entries'][0]['uptime'] == 1
+        assert history.json['entries'][-1]['uptime'] == 300
 
         info = await client.get('/api/info')
         assert info.status_code == 200
@@ -176,6 +221,8 @@ def test_pinout_routes_absent_and_config_responses_exclude_old_selection(monkeyp
 
         assert (await client.get('/api/ambient')).status_code == 500
         assert (await client.get('/api/power')).status_code == 500
+        assert (await client.get('/api/metrics')).status_code == 404
+        assert (await client.get('/api/logs')).status_code == 404
 
     asyncio.run(verify())
     saved = json.loads(config_path.read_text())

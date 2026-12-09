@@ -1,55 +1,73 @@
 # AstroPowerBox repository instructions
 
-## Scope and commands
+## Active projects and commands
 
-The active MicroPython application is rooted in this repository; run its
-commands from the repository root. Archived predecessor projects live under
-`legacy/` and are not part of the active application.
+The Arduino C++ ESP32 firmware in `esp32/` is the hardware reference. The
+MicroPython implementation has been removed. The CPython application in
+`backend/` remains for Linux and simulation; the React application lives in
+`frontend/`.
+
+Run commands from the repository root unless noted:
 
 ```bash
-# Install CPython test dependencies
-python -m pip install pytest -r backend/requirements-cpython.txt
-
-# Run all CPython backend tests
+# Install CPython test dependencies and run backend tests
+python -m pip install pytest -r backend/requirements.txt -r backend/requirements-cpython.txt
 ./scripts/test-backend-local
 
-# Run one backend test or test file
-pytest -q backend/tests/test_config.py::test_config_loads_defaults_when_storage_is_empty
+# Run a focused backend test
 pytest -q backend/tests/test_main_routes.py
 
-# Build the React frontend (copies Bootswatch CSS as part of the build)
+# Build the React frontend
 (cd frontend && npm ci && npm run build)
 
-# Run the frontend against the host in ASTROPOWERBOX_HOST
-(cd frontend && ASTROPOWERBOX_HOST=<device-host> npm run dev)
+# Build ESP32-S3 firmware
+pio run -d esp32 -e esp32_s3_wroom_n8r2
 
-# Run MicroPython tests on a connected device
-./scripts/test-backend-mpy
-./scripts/test-backend-mpy --skip-upload
-
-# Deploy plain Python sources for iteration, optionally rebuilding/uploading the UI
-./scripts/deploy-dev [--frontend] <board_name>
-
-# Create and deploy a production filesystem bundle
-./scripts/build-prod-bundle [--frontend] <board_name>
-./scripts/deploy-prod-bundle <board_name>
+# Build ESP32-S3 firmware and regenerate/package the LittleFS frontend
+(cd frontend && npm ci)
+pio run -d esp32 -e esp32_s3_wroom_n8r2 -t buildfs
 ```
 
-`mpremote` is required for device deployment and on-device tests; `mpy-cross` is also required for production bundles unless `--no-mpy` is passed. Valid board names map to `backend/config_files/pinout_<board_name>.json`. CI runs the CPython suite; hardware-in-the-loop tests run only on a self-hosted ESP32 runner.
+The filesystem build runs the frontend build and gzips its output into
+`esp32/data/web/`. Do not run deployment or upload commands without an explicit
+request; never flash a device or overwrite device data without confirmation.
 
-## Architecture
+## Architecture and API
 
-- `backend/main.py` is the Microdot entry point. It creates the `Board`, exposes configuration and static-asset routes, and broadcasts pin changes over SSE at `/api/events` with the `pins` event.
-- `backend/board.py` owns runtime composition: persistent configuration, Wi-Fi manager, pinout selection, GPIO instances, status LED behavior, and the normalized pin-state snapshot published to listeners.
-- `backend/board_compat.py` selects platform implementations at import time. CPython uses JSON-backed configuration and optional simulator GPIO/Wi-Fi selected by `SIMULATOR_GPIO=1` and `SIMULATOR_WIFI=1`; ESP32 MicroPython uses NVS, `machine`, and `network`. Keep shared business logic independent of those implementations and add platform behavior under `backend/boards/<platform>/`.
-- `backend/protocols/` defines the interfaces shared by platform adapters. GPIO output implementations must preserve the callback API (`on_level_changed` for digital, `on_duty_changed` for PWM), because `Board` uses those callbacks to update SSE state.
-- Pinout JSON is runtime configuration, not merely documentation. `Board` selects compatible `pinout*.json` files using hardware/variant metadata, persists a selected filename in configuration, and requires restart when the newly selected file differs from the loaded one. Production bundling copies all pinout files to the device root.
-- The React UI in `frontend/` uses Redux Toolkit slices. `features/app/api.jsx` centralizes backend calls; `App.jsx` subscribes to the `pins` SSE stream and translates normalized pin objects into the PWM UI state. When changing routes, response shapes, or event names, update both sides and `backend/tests/test_frontend_backend_contract.py`.
+- `esp32/src/` contains the Arduino firmware. `webserver.cpp` serves the
+  frontend, exposes the API, and broadcasts status updates over the `status`
+  SSE event at `/api/events`.
+- `backend/main.py` is the Microdot entry point for the CPython host/simulator.
+  Backend modules use top-level imports relative to `backend/`, and tests add
+  that directory to `sys.path`.
+- `backend/board.py` composes CPython configuration, GPIO, and Wi-Fi adapters.
+  `SIMULATOR_GPIO=1` and `SIMULATOR_WIFI=1` select simulator adapters at import
+  time. Use `PINOUT_CONFIG_PATH` to select the CPython pinout JSON; the API
+  does not expose pinout selection.
+- ESP32 pinout selection is compile-time. Do not add a pinout read, list, or
+  selection endpoint without an explicit scope decision.
+- `frontend/src/features/app/api.jsx` centralizes HTTP calls. `App.jsx`
+  consumes the `status` SSE payload. Keep both consumers and
+  `backend/tests/test_frontend_backend_contract.py` aligned when changing
+  routes, payloads, or event names.
+- ESP32 production assets are built into `frontend/build/`, copied into
+  `esp32/data/web/`, gzip-compressed, and served from LittleFS. The CPython
+  static handlers and ESP32 static handlers have different filesystem layouts;
+  preserve their existing behavior when editing asset routes.
 
-## Repository conventions
+## Configuration and behavior
 
-- Backend modules use top-level imports relative to `backend/` (for example, `from board import Board`), matching MicroPython's deployed filesystem layout. Tests add `backend/` to `sys.path` in `backend/tests/conftest.py`.
-- Store persisted configuration through the `Config`/`ConfigStorage` abstractions. CPython persists to `config_files/config.json`; ESP32 persists blobs in the `apb_config` NVS namespace. Configuration writes are explicit through `POST /api/config/write`, except pinout selection, which persists immediately.
-- Treat PWM duty as a normalized float from `0.0` to `1.0`; platform GPIO adapters clamp values and emit callbacks only on actual changes. Digital outputs expose equivalent `duty` semantics through their protocol.
-- Pin state payloads use `{id, role, kind, on}` and include `duty` for `kind: "pwm"`. Keep this shape and the `pins` event stable for the frontend SSE consumer.
-- Frontend production assets are built into `frontend/build/`, then gzip-compressed and uploaded under device `/static/`; backend static routes always serve compressed `.gz` assets. Do not point device code at the uncompressed frontend build.
+- CPython configuration is persisted through `Config`/`ConfigStorage` as JSON;
+  explicit settings writes use `POST /api/config/write`. Its local pinout path
+  is configured separately with `PINOUT_CONFIG_PATH`.
+- ESP32 configuration and pinout behavior are implemented in the firmware and
+  its compile-time configuration headers. Do not assume its storage adapter is
+  shared with CPython.
+- PWM duty is a normalized float from `0.0` to `1.0`. Preserve the callback
+  behavior used by the board status publisher.
+- The frontend-facing pin state shape and `status` SSE event are API
+  contracts. Report unsupported host hardware honestly; do not fabricate
+  sensor or power readings.
+- CPython history is in-memory and bounded; unsupported sensor/power readings
+  remain `null`. ESP32-only `/api/metrics` and `/api/logs` are currently not
+  implemented in CPython.

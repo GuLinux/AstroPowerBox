@@ -6,6 +6,7 @@ import os
 import platform
 import sys
 import time
+from collections import deque
 from board_compat import asyncio, server_port, server_debug
 from board import Board
 from config import WiFi
@@ -18,6 +19,8 @@ if server_debug:
 board = Board()
 _started_at = time.monotonic()
 _WIFI_STATION_SLOTS = 5
+_HISTORY_MAX_ENTRIES = 300
+_history_entries = deque(maxlen=_HISTORY_MAX_ENTRIES)
 
 
 def _api_error(status: str, message: str, http_status: int):
@@ -299,8 +302,31 @@ async def get_status(request):
 async def get_history(request):
     return {
         'now': int(time.monotonic() - _started_at),
-        'entries': [],
+        'entries': list(_history_entries),
     }
+
+
+def _record_history_entry(status: dict | None = None):
+    status = status if status is not None else _status_event_payload()
+    ambient = status['ambient']
+    power = status['power']
+    pwm_outputs = [
+        {
+            'duty': output['duty'] if output['active'] else 0.0,
+            'temperature': output.get('temperature'),
+        }
+        for output in status['pwmOutputs']
+    ]
+    _history_entries.append({
+        'uptime': int(status['app']['uptime']),
+        'ambientTemperature': ambient.get('temperature') if ambient else None,
+        'ambientHumidity': ambient.get('humidity') if ambient else None,
+        'ambientDewpoint': ambient.get('dewpoint') if ambient else None,
+        'pwmOutputs': pwm_outputs,
+        'busVoltage': power['busVoltage'],
+        'power': power['power'],
+        'current': power['current'],
+    })
 
 
 @app.route('/api/info')
@@ -492,7 +518,9 @@ async def main():
 
 async def _publish_status_events():
     while True:
-        sse_broadcaster.publish('status', _status_event_payload())
+        status = _status_event_payload()
+        _record_history_entry(status)
+        sse_broadcaster.publish('status', status)
         await asyncio.sleep(1)
 
 if __name__ == '__main__':
