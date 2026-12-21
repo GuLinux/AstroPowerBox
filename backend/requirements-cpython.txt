@@ -1,3 +1,4 @@
 appdirs
 PyYAML
-ADS1x15-ADC==1.2.2
+adafruit-circuitpython-ads1x15==3.0.6
+adafruit-extended-bus==1.0.2

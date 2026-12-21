@@ -122,7 +122,9 @@ pwm_led.duty = 0.5  # 50% duty cycle
 
 ### AnalogInputPin
 - **Property**: `value` → float (voltage 0.0-4.096V for ADS1115)
-- Configured via ADC section in JSON
+- Configured via ADC section in JSON; the configured I2C bus is opened only
+  when an analog input is initialized. Channels on the same bus and address
+  share the ADS1115 device. The configured calibration factor scales readings.
 
 ## Creating a Custom Configuration
 
@@ -180,9 +182,14 @@ led.on = True
 - Install: `pip install lgpio`
 - Requires lgpio daemon running: `sudo lgpiod`
 
-### "ADS1x15 module not available"
-- Install: `pip install adafruit-circuitpython-ads1x15`
+### "ADS1115 driver dependencies not available"
+- Install: `python -m pip install -r backend/requirements-cpython.txt`
 - For analog pins only; digital GPIO works without it
+
+### I2C bus or ADS1115 unavailable
+- Verify the configured `i2c_bus` exists as `/dev/i2c-<bus>`, is enabled, and
+  the process has permission to access it.
+- Verify the configured `i2c_addr`, wiring, and ADS1115 power.
 
 ### GPIO Permission Denied
 - lgpio requires root or proper permissions

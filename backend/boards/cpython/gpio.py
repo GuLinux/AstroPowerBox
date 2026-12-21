@@ -1,20 +1,20 @@
+from __future__ import annotations
+
 import re
 import typing
 import json
 import os
 import logging
+from contextlib import ExitStack
 logger = logging.getLogger(__name__)
+
+if typing.TYPE_CHECKING:
+    from adafruit_ads1x15.ads1115 import ADS1115
 
 try:
     import lgpio
 except ImportError:
     lgpio = None
-
-try:
-    import ADS1x15
-    _ads1115_available = True
-except ImportError:
-    _ads1115_available = False
 
 
 class PinConfig:
@@ -156,7 +156,7 @@ class AnalogInputPin:
     """Analog input pin using ADS1115 ADC"""
     
     # Class-level cache for ADS1115 instances (shared across pins)
-    _ads_instances: dict[tuple[int, int], 'ADS1x15.ADS1115'] = {}
+    _ads_instances: dict[tuple[int, int], ADS1115] = {}
     
     def __init__(self, pin_name: str):
         """
@@ -165,9 +165,6 @@ class AnalogInputPin:
         Args:
             pin_name: Pin identifier in configuration (e.g., 'ANALOG_IN1')
         """
-        if not _ads1115_available:
-            raise RuntimeError('ADS1x15 module not available')
-        
         self.pin_name = pin_name
         config = _get_pin_config()
         adc_config = config.get_adc_config(pin_name)
@@ -175,18 +172,30 @@ class AnalogInputPin:
         self.i2c_bus = adc_config.get('i2c_bus', 2)
         self.i2c_addr = int(adc_config.get('i2c_addr', '0x48'), 16)
         self.adc_channel = adc_config.get('channel', 0)
+        if type(self.adc_channel) is not int or not 0 <= self.adc_channel <= 3:
+            raise ValueError(f'Invalid ADS1115 channel: {self.adc_channel}')
         logger.debug(f'Initializing AnalogInputPin {self.pin_name} on I2C bus {self.i2c_bus}, address 0x{self.i2c_addr:X}, channel {self.adc_channel}')
+
+        try:
+            from adafruit_extended_bus import ExtendedI2C
+            from adafruit_ads1x15.ads1115 import ADS1115
+            from adafruit_ads1x15.analog_in import AnalogIn
+        except ImportError as error:
+            raise RuntimeError('ADS1115 driver dependencies not available') from error
         
         # Get or create ADS1115 instance
         key = (self.i2c_bus, self.i2c_addr)
         if key not in AnalogInputPin._ads_instances:
-            ads = ADS1x15.ADS1115(self.i2c_bus, self.i2c_addr)
-            ads.setGain(ads.PGA_4_096V)  # Set to 4.096V max for better resolution
-            AnalogInputPin._ads_instances[key] = ads
+            with ExitStack() as cleanup:
+                bus = ExtendedI2C(self.i2c_bus)
+                cleanup.callback(bus.deinit)
+                ads = ADS1115(bus, address=self.i2c_addr, gain=1)
+                AnalogInputPin._ads_instances[key] = ads
+                cleanup.pop_all()
             logger.debug(f'Created new ADS1115 instance for bus {self.i2c_bus}, address 0x{self.i2c_addr:X}')
         
         self.ads = AnalogInputPin._ads_instances[key]
-        self._voltage_scale = self.ads.toVoltage()
+        self._channel = AnalogIn(self.ads, self.adc_channel)
         self._adc_calibration = config.adc_calibration
     
     @property
@@ -195,18 +204,7 @@ class AnalogInputPin:
         Read analog value from ADC.
         Returns voltage as float (0.0 to 4.096V for ADS1115 with PGA_4_096V)
         """
-        raw = self.ads.readADC(self.adc_channel)
-        voltage = raw * self._voltage_scale * self._adc_calibration
-        # logger.debug(
-        #     'AnalogInputPin %s read channel=%s raw=%s scale=%.8fV/count calibration=%.4f voltage=%.4fV',
-        #     self.pin_name,
-        #     self.adc_channel,
-        #     raw,
-        #     self._voltage_scale,
-        #     self._adc_calibration,
-        #     voltage,
-        # )
-        return voltage
+        return self._channel.voltage * self._adc_calibration
 
     def __str__(self):
         return f'AnalogInputPin(pin_name={self.pin_name}, i2c_bus={self.i2c_bus}, i2c_addr=0x{self.i2c_addr:X}, channel={self.adc_channel})'
