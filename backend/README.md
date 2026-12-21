@@ -8,6 +8,10 @@ python -m pip install -r backend/requirements.txt pytest
 ./scripts/test-backend-local
 ```
 
+Python 3.12 is used in CI. The `lgpio` dependency may need a compiler and
+SWIG when no compatible wheel is available; its source build failed on Python
+3.14.
+
 For simulation, start the backend from `backend/`, then run the frontend:
 
 ```bash
@@ -21,8 +25,7 @@ npm ci
 ASTROPOWERBOX_HOST=localhost:5000 npm run dev
 ```
 
-For hardware, install `lgpio` for your Linux system and select a unified
-pinout file, for example:
+For hardware, select a unified pinout file, for example:
 
 ```bash
 cd backend

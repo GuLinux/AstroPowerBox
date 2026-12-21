@@ -25,4 +25,4 @@ Missing or unreadable ADC hardware is reported as unavailable.
 To migrate separate files, copy the old application's roles into the hardware
 file, rename its `pinout` mapping to `gpio`, retain its `adc` section, and
 select it with `PINOUT_CONFIG_PATH`. Remove `GPIO_CONFIG_PATH`; it is no longer
-supported. Install `lgpio` and the backend requirements for physical GPIO.
+supported.
