@@ -1,15 +1,27 @@
 {
-  "comment": "Default Raspberry Pi 4 GPIO mapping for the Linux SBC application pinout",
+  "comment": "Raspberry Pi 4 example; verify gpiochip and wiring before use",
   "hardware": "Raspberry Pi 4 Model B",
   "soc": "BCM2711",
-  "pinout": {
+  "status_led": {"type": "pwm", "pin": "LED_STATUS"},
+  "heaters": [
+    {"type": "pwm", "pin": "PWM1", "temp": {"pin": "ANALOG_IN0", "wiring": "ntc_to_vcc"}},
+    {"type": "pwm", "pin": "PWM2", "temp": {"pin": "ANALOG_IN1", "wiring": "ntc_to_vcc"}}
+  ],
+  "outputs": [
+    {"type": "pwm", "pin": "PWM3"},
+    {"type": "pwm", "pin": "PWM4"},
+    {"type": "pwm", "pin": "PWM5"},
+    {"type": "pwm", "pin": "PWM6"}
+  ],
+  "buttons": [],
+  "gpio": {
     "PWM0": "GPIO0_A4",
     "PWM1": "GPIO0_A17",
     "PWM2": "GPIO0_A27",
-    "PWM3": "GPIO0_B22",
-    "PWM4": "GPIO0_C23",
-    "PWM5": "GPIO0_C24",
-    "PWM6": "GPIO0_C25",
+    "PWM3": "GPIO0_A22",
+    "PWM4": "GPIO0_A23",
+    "PWM5": "GPIO0_A24",
+    "PWM6": "GPIO0_A25",
     "PWM7": "GPIO0_D12",
     "PWM8": "GPIO0_D13",
     "PWM9": "GPIO0_D18",
@@ -49,7 +61,7 @@
     }
   },
   "notes": [
-    "This is the default mapping used when GPIO_CONFIG_PATH is not set.",
-    "Use gpio_pinout_rpi5.json or gpio_pinout_opi5_ultra.json for those boards."
+    "Example mapping only; verify chip numbers and wiring before use.",
+    "Select using PINOUT_CONFIG_PATH."
   ]
 }

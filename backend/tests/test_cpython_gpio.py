@@ -285,7 +285,7 @@ def test_analog_input_rejects_invalid_channel(monkeypatch, fake_adc_bus):
 def test_pin_config_loads_adc_calibration_from_adc_section(tmp_path):
     config_file = tmp_path / 'gpio_pinout.json'
     config_file.write_text(json.dumps({
-        'pinout': {'DIGITAL': 'GPIO1_B3'},
+        'gpio': {'DIGITAL': 'GPIO1_B3'},
         'adc': {
             'calibration': 1.52,
             'ANALOG': {'i2c_bus': 1, 'i2c_addr': '0x48', 'channel': 0},

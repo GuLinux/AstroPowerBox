@@ -2,7 +2,20 @@
   "comment": "Orange Pi 5 Ultra GPIO pinout using Rockchip RK3588 GPIO mapping",
   "hardware": "Orange Pi 5 Ultra (OPI5_MAX compatible)",
   "soc": "Rockchip RK3588",
-  "pinout": {
+  "status_led": {"type": "pwm", "pin": "LED_STATUS"},
+  "fan": {"type": "pwm", "pin": "FAN"},
+  "heaters": [
+    {"type": "pwm", "pin": "PWM1", "temp": {"pin": "ANALOG_IN0", "wiring": "ntc_to_vcc"}},
+    {"type": "pwm", "pin": "PWM2", "temp": {"pin": "ANALOG_IN1", "wiring": "ntc_to_vcc"}}
+  ],
+  "outputs": [
+    {"type": "pwm", "pin": "PWM3"},
+    {"type": "pwm", "pin": "PWM4"},
+    {"type": "pwm", "pin": "PWM5"},
+    {"type": "pwm", "pin": "PWM6"}
+  ],
+  "buttons": ["BTN0", "BTN1"],
+  "gpio": {
     "PWM1": "GPIO3_C2",
     "PWM2": "GPIO4_A7",
     "PWM3": "GPIO3_B7",

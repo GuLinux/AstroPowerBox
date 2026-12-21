@@ -11,7 +11,7 @@ Run commands from the repository root unless noted:
 
 ```bash
 # Install CPython test dependencies and run backend tests
-python -m pip install pytest -r backend/requirements.txt -r backend/requirements-cpython.txt
+python -m pip install pytest -r backend/requirements.txt
 ./scripts/test-backend-local
 
 # Run a focused backend test
@@ -42,8 +42,8 @@ request; never flash a device or overwrite device data without confirmation.
   that directory to `sys.path`.
 - `backend/board.py` composes CPython configuration, GPIO, and Wi-Fi adapters.
   `SIMULATOR_GPIO=1` and `SIMULATOR_WIFI=1` select simulator adapters at import
-  time. Use `PINOUT_CONFIG_PATH` to select the CPython pinout JSON; the API
-  does not expose pinout selection.
+  time. Use `PINOUT_CONFIG_PATH` to select the unified CPython role, GPIO and
+  ADC pinout JSON; the API does not expose pinout selection.
 - ESP32 pinout selection is compile-time. Do not add a pinout read, list, or
   selection endpoint without an explicit scope decision.
 - `frontend/src/features/app/api.jsx` centralizes HTTP calls. `App.jsx`

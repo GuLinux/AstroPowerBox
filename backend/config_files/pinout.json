@@ -2,7 +2,8 @@
     "hardware": "cpython",
     "board": "generic",
     "hardware_name": "Linux SBC",
-    "comment": "Default AstroPowerBox application pinout for Linux SBCs",
+    "comment": "Simulator pinout; choose a board-specific pinout for physical GPIO",
+    "gpio": {},
     "status_led": {
         "type": "pwm",
         "pin": "LED_STATUS"

@@ -1,2 +1,5 @@
 microdot==2.5.1
-
+appdirs
+PyYAML
+adafruit-circuitpython-ads1x15==3.0.6
+adafruit-extended-bus==1.0.2

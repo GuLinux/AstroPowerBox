@@ -29,7 +29,7 @@ class PinConfig:
             try:
                 with open(config_path, 'r') as f:
                     data = json.load(f)
-                    self.config = data.get('pinout', {})
+                    self.config = data.get('gpio', {})
                     self.adc_config = data.get('adc', {})
                     adc_section = data.get('adc', {})
                     if isinstance(adc_section, dict):
@@ -66,7 +66,7 @@ def _get_pin_config() -> PinConfig:
     global _pin_config
     if _pin_config is None:
         # Determine config path from environment or use default
-        config_path = os.environ.get('GPIO_CONFIG_PATH', 'config_files/gpio_pinout.json')
+        config_path = os.environ.get('PINOUT_CONFIG_PATH', 'config_files/pinout.json')
         _pin_config = PinConfig(config_path)
     return _pin_config
 

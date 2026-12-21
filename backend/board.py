@@ -470,41 +470,16 @@ class Board:
         if not hasattr(gpio, '_get_pin_config'):
             return
 
-        config_path = self.__resolve_gpio_pinout_config_path()
-        if not config_path:
-            raise RuntimeError('No GPIO pin definition file found. Set GPIO_CONFIG_PATH or provide config_files/gpio_pinout_<board>.json')
-
-        os.environ['GPIO_CONFIG_PATH'] = config_path
-        with open(config_path, 'r') as gpio_config_file:
-            print(f'Loading GPIO pin definition file: {config_path}')
-            self.gpio_pinout_config = json.load(gpio_config_file)
-
-        if hasattr(gpio, '_pin_config'):
-            gpio._pin_config = None
-        gpio._get_pin_config()
-
-    def __resolve_gpio_pinout_config_path(self) -> str | None:
-        candidates: list[str] = []
-
-        env_pinout = os.environ.get('GPIO_CONFIG_PATH')
-        if env_pinout:
-            candidates.append(env_pinout)
-
-        for key in ['gpio_config_path', 'gpio_pinout_path', 'gpio_pinout']:
-            configured_path = self.pinout_config.get(key)
-            if configured_path:
-                candidates.append(configured_path)
-
-        board_name = os.environ.get('BOARD_NAME')
-        if board_name:
-            candidates.append(f'config_files/gpio_pinout_{board_name}.json')
-            candidates.append(f'pinouts/gpio_pinout_{board_name}.json')
-
-        candidates.append('config_files/gpio_pinout.json')
-        candidates.append('pinouts/gpio_pinout.json')
-
-        for candidate in candidates:
-            if os.path.exists(candidate):
-                return candidate
-
-        return None
+        if os.environ.get('GPIO_CONFIG_PATH'):
+            raise RuntimeError('GPIO_CONFIG_PATH is no longer supported; merge GPIO mappings into PINOUT_CONFIG_PATH')
+        pin_config = gpio.PinConfig(self.pinout_config_file)
+        outputs = self.__collect_output_configs()
+        buttons = self.__collect_button_configs()
+        try:
+            for _, _, config in outputs:
+                gpio._parse_gpio_pin(pin_config.get_gpio_pin(config['pin']))
+            for _, pin_name in buttons:
+                gpio._parse_gpio_pin(pin_config.get_gpio_pin(pin_name))
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise RuntimeError(f"Invalid GPIO mapping in '{self.pinout_config_file}': {error}") from error
+        gpio._pin_config = pin_config

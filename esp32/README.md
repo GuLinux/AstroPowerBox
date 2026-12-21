@@ -1,9 +1,19 @@
-# AstroPowerBox
+# ESP32 firmware
 
-AstroPowerBox is a simple, modern power manager for your telescopes and accessories.
+The Arduino C++ firmware serves the shared web interface and is the project's
+hardware reference. Pinout selection is compile-time; see
+[`platformio.ini`](platformio.ini) and [`src/configuration.h`](src/configuration.h).
 
-It is based on ESP32 processors, and provides  web interface for reading power statistics, and configuring PWM outputs.
-It also reads both ambient temperature/humidity and on scope temperature probes, so it can dynamically regulate the temperature of dew heaters attached to your telescopes.
+From the repository root, with PlatformIO and Node.js installed:
 
-## Hardware
-PCB layout: [oshwlab.com/marco.gulino/astropowerbox](https://oshwlab.com/marco.gulino/astropowerbox)
+```bash
+(cd frontend && npm ci)
+pio run -d esp32 -e esp32_s3_wroom_n8r2
+pio run -d esp32 -e esp32_s3_wroom_n8r2 -t buildfs
+```
+
+`buildfs` rebuilds the frontend and replaces `esp32/data/web/` with compressed
+assets. Neither command flashes the device. Use the PlatformIO environment
+appropriate for your board.
+
+Hardware design: [AstroPowerBox PCB](https://oshwlab.com/marco.gulino/astropowerbox).
