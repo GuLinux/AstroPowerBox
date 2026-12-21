@@ -20,7 +20,7 @@ class Board:
     pinout_config: dict
     pin_states: dict
     fan_pin_id: str | None
-    heater_temperature_pin_names: dict[str, str]
+    heater_temperature_pin_names: dict[str, str | dict]
     heater_temperature_pins: dict[str, protocols.gpio.AnalogInputPin]
     heater_temperature_models: dict[str, dict]
     temperature_stream_interval_s: float
@@ -81,9 +81,11 @@ class Board:
                         raise ValueError(f'{key} must be an array')
             output_configs = self.__collect_output_configs()
             button_configs = self.__collect_button_configs()
-            for _, _, output_cfg in output_configs:
-                if not isinstance(output_cfg, dict) or 'type' not in output_cfg or 'pin' not in output_cfg:
-                    raise ValueError('each output must specify type and pin')
+            for _, role, output_cfg in output_configs:
+                if not isinstance(output_cfg, dict) or 'type' not in output_cfg:
+                    raise ValueError('each output must specify type and gpio')
+                self.__gpio_value(output_cfg)
+                self.__resolve_temperature_pin_name(role, output_cfg)
             if not any(pin_id == 'status_led' for pin_id, _, _ in output_configs):
                 raise ValueError('missing status_led output definition')
         except (AttributeError, KeyError, TypeError, ValueError) as error:
@@ -92,14 +94,14 @@ class Board:
         self.__load_gpio_pin_definitions()
         configured_pins = {}
         for pin_id, role, output_cfg in output_configs:
-            self.__log_pin_initialization(configured_pins, pin_id, role, output_cfg['type'], output_cfg['pin'])
+            self.__log_pin_initialization(configured_pins, pin_id, role, output_cfg['type'], self.__gpio_value(output_cfg))
             output_pin = self.__load_output(pin_id, role, output_cfg)
             self.__register_output_pin(pin_id, role, output_pin)
             self.output_pins[pin_id] = output_pin
 
             temperature_pin_name = self.__resolve_temperature_pin_name(role, output_cfg)
-            if temperature_pin_name:
-                self.heater_temperature_pin_names[pin_id] = str(temperature_pin_name)
+            if temperature_pin_name is not None:
+                self.heater_temperature_pin_names[pin_id] = temperature_pin_name
                 self.heater_temperature_models[pin_id] = self.__resolve_thermistor_model(output_cfg)
 
         for pin_id, button_pin_name in button_configs:
@@ -164,7 +166,7 @@ class Board:
         
 
     def __load_output(self, pin_id: str, role: str, config: dict):
-        pin_name = config['pin']
+        pin_name = self.__gpio_value(config)
         try:
             if config['type'] == 'pwm':
                 return gpio.PWMOutputPin(pin_name)
@@ -259,7 +261,7 @@ class Board:
 
         return None
 
-    def __resolve_temperature_pin_name(self, role: str, output_cfg: dict) -> str | None:
+    def __resolve_temperature_pin_name(self, role: str, output_cfg: dict) -> str | dict | None:
         if role != 'heater':
             return None
 
@@ -267,6 +269,20 @@ class Board:
         if isinstance(temp_pin, dict):
             if str(temp_pin.get('type', 'thermistor')).lower() != 'thermistor':
                 return None
+            if 'adc' in temp_pin:
+                reference = temp_pin['adc']
+                if not isinstance(reference, str) or reference.count(':') != 1 or 'pin' in temp_pin:
+                    raise ValueError('temperature adc must be a device:channel reference and cannot be combined with pin')
+                name, channel = reference.split(':')
+                if not name or channel not in ('0', '1', '2', '3'):
+                    raise ValueError('temperature adc must reference a device and channel from 0 to 3')
+                devices = self.pinout_config.get('adc')
+                adc = devices.get(name) if isinstance(devices, dict) else None
+                if not isinstance(adc, dict):
+                    raise ValueError(f"temperature adc device '{name}' is not defined")
+                if not {'i2c_bus', 'i2c_addr'} <= adc.keys() or 'channel' in adc:
+                    raise ValueError(f"adc device '{name}' requires i2c_bus and i2c_addr, but no channel")
+                return {**adc, 'channel': int(channel)}
             pin_name = temp_pin.get('pin')
             if pin_name not in (None, ''):
                 return str(pin_name)
@@ -421,7 +437,9 @@ class Board:
             if isinstance(button, str):
                 button_configs.append((f'button_{index}', button))
             elif isinstance(button, dict):
-                button_configs.append((button.get('name', f'button_{index}'), button['pin']))
+                button_configs.append((button.get('name', f'button_{index}'), self.__gpio_value(button)))
+            else:
+                raise ValueError('each button must specify gpio')
 
         pinout_section = self.pinout_config.get('pinout', {})
         if isinstance(pinout_section, dict):
@@ -430,6 +448,17 @@ class Board:
                     button_configs.append((button.get('name', f'button_{len(button_configs) + index}'), button['pin']))
 
         return button_configs
+
+    @staticmethod
+    def __gpio_value(config: dict):
+        if ('gpio' in config) == ('pin' in config):
+            raise ValueError('specify exactly one of gpio or legacy pin')
+        value = config.get('gpio', config.get('pin'))
+        if value is None or value == '':
+            raise ValueError('gpio cannot be empty')
+        if 'gpio' in config and not isinstance(value, str):
+            raise ValueError('gpio must be a string')
+        return value
 
     def __register_output_pin(self, pin_id: str, role: str, output_pin):
         if output_pin.is_pwm:
@@ -477,9 +506,9 @@ class Board:
         buttons = self.__collect_button_configs()
         try:
             for _, _, config in outputs:
-                gpio._parse_gpio_pin(pin_config.get_gpio_pin(config['pin']))
+                gpio._parse_gpio_pin(gpio._resolve_gpio_pin(self.__gpio_value(config), pin_config))
             for _, pin_name in buttons:
-                gpio._parse_gpio_pin(pin_config.get_gpio_pin(pin_name))
+                gpio._parse_gpio_pin(gpio._resolve_gpio_pin(pin_name, pin_config))
         except (KeyError, TypeError, ValueError, AttributeError) as error:
             raise RuntimeError(f"Invalid GPIO mapping in '{self.pinout_config_file}': {error}") from error
         gpio._pin_config = pin_config

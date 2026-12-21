@@ -37,7 +37,11 @@ class ButtonPin(GPIO, protocols.gpio.ButtonPin):
             self._callback(pressed)
 
 class AnalogInputPin(GPIO, protocols.gpio.AnalogInputPin):
-    def __init__(self, pin_name: str):
+    def __init__(self, pin_name: str | dict):
+        if isinstance(pin_name, dict):
+            address = pin_name.get('i2c_addr', '0x48')
+            address = int(address, 16) if isinstance(address, str) else int(address)
+            pin_name = f"ADC_{int(pin_name.get('i2c_bus', 2))}_{address}_{int(pin_name.get('channel', 0))}"
         super().__init__(pin_name)
         # Default simulated value: 2.0V (middle of typical 0-4.096V range)
         self._value = 2.0

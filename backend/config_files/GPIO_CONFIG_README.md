@@ -1,28 +1,41 @@
 # SBC pinout configuration
 
-Set `PINOUT_CONFIG_PATH` to one JSON file containing application roles,
-physical `gpio` mappings, and `adc` channels. Paths are relative to the backend
-working directory. `gpio_pinout_opi5_ultra.json` is an Orange Pi example;
+Set `PINOUT_CONFIG_PATH` to one JSON file defining application roles with
+inline GPIOs and named ADCs. Paths are relative to the backend working
+directory. `gpio_pinout_opi5_ultra.json` is an Orange Pi example;
 Raspberry Pi examples are also included. **Verify all chip numbers, pins and
 wiring on your board before use.** The default `pinout.json` is for simulation.
 
 ```json
 {
-  "status_led": {"type": "pwm", "pin": "LED"},
-  "heaters": [{"type": "pwm", "pin": "PWM1", "temp": {"pin": "TEMP1"}}],
+  "adc": {"adc0": {"i2c_bus": 2, "i2c_addr": "0x48", "calibration": 1.0}},
+  "status_led": {"type": "pwm", "gpio": "GPIO4_B3"},
+  "heaters": [{
+    "type": "pwm", "gpio": "GPIO3_C2",
+    "temp": {"adc": "adc0:0"}
+  }],
   "outputs": [],
-  "buttons": [],
-  "gpio": {"LED": "GPIO4_B3", "PWM1": "GPIO3_C2"},
-  "adc": {"calibration": 1.0, "TEMP1": {"i2c_bus": 2, "i2c_addr": "0x48", "channel": 0}}
+  "buttons": [{"gpio": "GPIO1_A1"}]
 }
 ```
 
 GPIO names use `GPIO<chip>_<port><offset>`; ports A–D add 0, 8, 16, or 24 to
-the offset. ADC readings use the ADS1115 on the specified bus and address.
+the offset. Temperature inputs reference an ADS1115 by name and channel 0–3.
+Each device's optional `calibration` scales its voltage (default 1.0). ADC
+inputs cannot be used as outputs.
 Optional `fan`, `thermistor`, and per-heater `temp` model settings are supported.
 Missing or unreadable ADC hardware is reported as unavailable.
 
-To migrate separate files, copy the old application's roles into the hardware
-file, rename its `pinout` mapping to `gpio`, retain its `adc` section, and
-select it with `PINOUT_CONFIG_PATH`. Remove `GPIO_CONFIG_PATH`; it is no longer
-supported.
+`GPIO busy` means a line could not be claimed, independently of `/dev`
+permissions. Run `gpioinfo` (from the libgpiod tools) to inspect line usage and
+consumer names; another process or a kernel driver may own it. The Orange Pi
+example's status LED uses `GPIO4_B3`, interpreted as `/dev/gpiochip4` line
+11. Chip numbering can differ from SoC bank numbering: verify the controller,
+line, and wiring before selecting a free pin. Do not disable a device or
+change its pin without checking what uses it.
+
+Existing unified files with named `pin` fields and top-level `gpio` and `adc`
+mappings still work. To migrate, replace each output or button's `pin` with
+its mapped `gpio` value, define named ADC devices, and replace each
+temperature `pin` with an `adc` reference such as `adc0:0`. Remove
+`GPIO_CONFIG_PATH`; separate mapping files are no longer supported.

@@ -1,67 +1,46 @@
 {
-    "hardware": "cpython",
-    "board": "generic",
-    "hardware_name": "Linux SBC",
-    "comment": "Simulator pinout; choose a board-specific pinout for physical GPIO",
-    "gpio": {},
-    "status_led": {
-        "type": "pwm",
-        "pin": "LED_STATUS"
+  "hardware": "cpython",
+  "board": "generic",
+  "hardware_name": "Linux SBC",
+  "comment": "Simulator pinout; choose a board-specific pinout for physical GPIO",
+  "adc": {"adc0": {"i2c_bus": 1, "i2c_addr": "0x48"}},
+  "status_led": {"type": "pwm", "gpio": "LED_STATUS"},
+  "fan": {"type": "pwm", "gpio": "FAN"},
+  "heaters": [
+    {
+      "type": "pwm",
+      "gpio": "PWM1",
+      "temp": {
+        "type": "thermistor",
+        "beta": 3950,
+        "r0": 10000,
+        "t0_c": 25,
+        "series_resistor": 10000,
+        "vcc": 3.3,
+        "wiring": "ntc_to_vcc",
+        "adc": "adc0:0"
+      }
     },
-    "fan": {
-        "type": "pwm",
-        "pin": "FAN"
-    },
-    "heaters": [
-        {
-            "type": "pwm",
-            "pin": "PWM1",
-            "temp": {
-                "type": "thermistor",
-                "pin": "ANALOG_IN0",
-                "beta": 3950,
-                "r0": 10000,
-                "t0_c": 25,
-                "series_resistor": 10000,
-                "vcc": 3.3,
-                "wiring": "ntc_to_vcc"
-            }
-        },
-        {
-            "type": "pwm",
-            "pin": "PWM2",
-            "temp": {
-                "type": "thermistor",
-                "pin": "ANALOG_IN1",
-                "beta": 3950,
-                "r0": 10000,
-                "t0_c": 25,
-                "series_resistor": 10000,
-                "vcc": 3.3,
-                "wiring": "ntc_to_vcc"
-            }
-        }
-    ],
-    "outputs": [
-        {
-            "type": "pwm",
-            "pin": "PWM3"
-        },
-        {
-            "type": "pwm",
-            "pin": "PWM4"
-        },
-        {
-            "type": "pwm",
-            "pin": "PWM5"
-        },
-        {
-            "type": "pwm",
-            "pin": "PWM6"
-        }
-    ],
-    "buttons": [
-        "BTN0",
-        "BTN1"
-    ]
+    {
+      "type": "pwm",
+      "gpio": "PWM2",
+      "temp": {
+        "type": "thermistor",
+        "beta": 3950,
+        "r0": 10000,
+        "t0_c": 25,
+        "series_resistor": 10000,
+        "vcc": 3.3,
+        "wiring": "ntc_to_vcc",
+        "adc": "adc0:1"
+      }
+    }
+  ],
+  "outputs": [
+    {"type": "pwm", "gpio": "PWM3"},
+    {"type": "pwm", "gpio": "PWM4"},
+    {"type": "pwm", "gpio": "PWM5"},
+    {"type": "pwm", "gpio": "PWM6"}
+  ],
+  "buttons": [{"gpio": "BTN0"}, {"gpio": "BTN1"}]
 }

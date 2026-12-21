@@ -33,7 +33,10 @@ class PinConfig:
                     self.adc_config = data.get('adc', {})
                     adc_section = data.get('adc', {})
                     if isinstance(adc_section, dict):
-                        self.adc_calibration = float(adc_section.get('calibration', data.get('adc_calibration', 1.0)))
+                        calibration = adc_section.get('calibration', data.get('adc_calibration', 1.0))
+                        if isinstance(calibration, dict):
+                            calibration = data.get('adc_calibration', 1.0)
+                        self.adc_calibration = float(calibration)
                     else:
                         self.adc_calibration = float(data.get('adc_calibration', 1.0))
             except Exception as e:
@@ -93,6 +96,26 @@ def _parse_gpio_pin(gpio_format: str) -> tuple[int, int]:
     return chip, line
 
 
+def _resolve_gpio_pin(pin_name: str, config: PinConfig | None = None) -> str:
+    if isinstance(pin_name, str) and pin_name.upper().startswith('GPIO'):
+        return pin_name
+    return (config or _get_pin_config()).get_gpio_pin(pin_name)
+
+
+def _claim_gpio(handle, gpio_format: str, chip: int, line: int, claim):
+    try:
+        claim()
+    except Exception as error:
+        try:
+            lgpio.gpiochip_close(handle)
+        except Exception:
+            logger.exception('Failed to close GPIO chip after a claim error')
+        raise RuntimeError(
+            f"Cannot claim {gpio_format} (/dev/gpiochip{chip} line {line}): {error}. "
+            "Check line ownership with gpioinfo and verify the pin mapping."
+        ) from error
+
+
 class ButtonPin:
     """Button input pin with edge detection callback support"""
     
@@ -101,17 +124,19 @@ class ButtonPin:
             raise RuntimeError('lgpio module not available')
         
         self.pin_name = pin_name
-        config = _get_pin_config()
-        gpio_format = config.get_gpio_pin(pin_name)
+        gpio_format = _resolve_gpio_pin(pin_name)
         self.chip, self.line = _parse_gpio_pin(gpio_format)
         self.handle = lgpio.gpiochip_open(self.chip)
         self._callback = None
         self._lgpio_callback = None
         
         # Claim the GPIO line as input with alert capability
-        lgpio.gpio_claim_alert(
-            self.handle, self.line, lgpio.BOTH_EDGES,
-            lgpio.gpio_get_mode(self.handle, self.line)
+        _claim_gpio(
+            self.handle, gpio_format, self.chip, self.line,
+            lambda: lgpio.gpio_claim_alert(
+                self.handle, self.line, lgpio.BOTH_EDGES,
+                lgpio.gpio_get_mode(self.handle, self.line)
+            ),
         )
     
     @property
@@ -158,16 +183,21 @@ class AnalogInputPin:
     # Class-level cache for ADS1115 instances (shared across pins)
     _ads_instances: dict[tuple[int, int], ADS1115] = {}
     
-    def __init__(self, pin_name: str):
+    def __init__(self, pin_name: str | dict):
         """
         Initialize analog input pin.
         
         Args:
-            pin_name: Pin identifier in configuration (e.g., 'ANALOG_IN1')
+            pin_name: Inline ADC settings or a legacy named ADC input.
         """
         self.pin_name = pin_name
-        config = _get_pin_config()
-        adc_config = config.get_adc_config(pin_name)
+        if isinstance(pin_name, dict):
+            adc_config = pin_name
+            calibration = float(adc_config.get('calibration', 1.0))
+        else:
+            config = _get_pin_config()
+            adc_config = config.get_adc_config(pin_name)
+            calibration = config.adc_calibration
         
         self.i2c_bus = adc_config.get('i2c_bus', 2)
         self.i2c_addr = int(adc_config.get('i2c_addr', '0x48'), 16)
@@ -196,7 +226,7 @@ class AnalogInputPin:
         
         self.ads = AnalogInputPin._ads_instances[key]
         self._channel = AnalogIn(self.ads, self.adc_channel)
-        self._adc_calibration = config.adc_calibration
+        self._adc_calibration = calibration
     
     @property
     def value(self) -> float:
@@ -221,15 +251,17 @@ class DigitalOutputPin:
             raise RuntimeError('lgpio module not available')
         
         self.pin_name = pin_name
-        config = _get_pin_config()
-        gpio_format = config.get_gpio_pin(pin_name)
+        gpio_format = _resolve_gpio_pin(pin_name)
         self.chip, self.line = _parse_gpio_pin(gpio_format)
         self.handle = lgpio.gpiochip_open(self.chip)
         self._value = False
         self._callbacks: list[typing.Callable[[bool], None]] = []
         
         # Claim as output
-        lgpio.gpio_claim_output(self.handle, self.line)
+        _claim_gpio(
+            self.handle, gpio_format, self.chip, self.line,
+            lambda: lgpio.gpio_claim_output(self.handle, self.line),
+        )
         lgpio.gpio_write(self.handle, self.line, 0)
     
     @property
@@ -290,15 +322,17 @@ class PWMOutputPin:
         
         self.pin_name = pin_name
         self.frequency = frequency
-        config = _get_pin_config()
-        gpio_format = config.get_gpio_pin(pin_name)
+        gpio_format = _resolve_gpio_pin(pin_name)
         self.chip, self.line = _parse_gpio_pin(gpio_format)
         self.handle = lgpio.gpiochip_open(self.chip)
         self._duty = 0.0
         self._callbacks: list[typing.Callable[[float], None]] = []
         
         # Claim as output
-        lgpio.gpio_claim_output(self.handle, self.line)
+        _claim_gpio(
+            self.handle, gpio_format, self.chip, self.line,
+            lambda: lgpio.gpio_claim_output(self.handle, self.line),
+        )
         lgpio.tx_pwm(self.handle, self.line, self.frequency, 0)
     
     @property

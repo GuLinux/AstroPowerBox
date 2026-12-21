@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    echo "Usage: sudo $0 [--group GROUP]"
+    echo "Install a gpiochip udev rule for an existing group (default: gpio)."
+}
+
+group=gpio
+case "${1:-}" in
+    --help|-h) usage; exit 0 ;;
+    --group)
+        if [[ $# != 2 ]]; then usage >&2; exit 2; fi
+        group=$2
+        ;;
+    "") ;;
+    *) usage >&2; exit 2 ;;
+esac
+if [[ $# -gt 0 && $1 != --group ]]; then usage >&2; exit 2; fi
+if [[ ! $group =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*$ ]]; then
+    echo "Invalid group name: $group" >&2
+    exit 2
+fi
+if [[ $(id -u) != 0 ]]; then
+    echo "Run this script as root (for example, with sudo)." >&2
+    exit 1
+fi
+if ! getent group "$group" >/dev/null; then
+    echo "Group '$group' does not exist; create it or choose an existing group with --group." >&2
+    exit 1
+fi
+
+rule_file=/etc/udev/rules.d/99-astropowerbox-gpio.rules
+temporary=$(mktemp)
+trap 'rm -f "$temporary"' EXIT
+printf 'SUBSYSTEM=="gpio", KERNEL=="gpiochip*", GROUP="%s", MODE="0660"\n' "$group" > "$temporary"
+install -m 0644 "$temporary" "$rule_file"
+udevadm control --reload-rules
+udevadm trigger --action=change --subsystem-match=gpio --sysname-match='gpiochip*'
+udevadm settle
+echo "Installed $rule_file for group '$group'."
+echo "Add the backend user to '$group' and start a new login session."

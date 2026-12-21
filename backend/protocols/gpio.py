@@ -16,8 +16,8 @@ class ButtonPin(GPIO, Protocol):
         raise NotImplementedError()
 
 class AnalogInputPin(GPIO, Protocol):
-    def __init__(self, pin_name: str):
-        super().__init__(pin_name)
+    def __init__(self, pin_name: str | dict):
+        pass
 
     @property
     def value(self) -> float:

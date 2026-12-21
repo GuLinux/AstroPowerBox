@@ -25,7 +25,20 @@ npm ci
 ASTROPOWERBOX_HOST=localhost:5000 npm run dev
 ```
 
-For hardware, select a unified pinout file, for example:
+For hardware, grant a dedicated group access to all GPIO chips (this permits
+members to control any available GPIO line). From the repository root:
+
+```bash
+# Create the group first if it does not exist: sudo groupadd --system gpio
+sudo ./scripts/install-gpio-udev-rule --group gpio
+sudo usermod -aG gpio "$USER"
+```
+
+The script accepts any existing group. Log out and back in for membership to
+take effect. It reloads udev rules and triggers a change event on GPIO chips;
+I²C device permissions are separate.
+
+Select a unified pinout file, for example:
 
 ```bash
 cd backend

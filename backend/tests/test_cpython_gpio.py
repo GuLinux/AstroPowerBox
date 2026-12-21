@@ -29,6 +29,9 @@ class _Lgpio:
         self.calls.append(('open', chip))
         return chip
 
+    def gpiochip_close(self, handle):
+        self.calls.append(('close', handle))
+
     def gpio_claim_output(self, handle, line):
         self.calls.append(('claim_output', handle, line))
 
@@ -177,6 +180,30 @@ def test_pwm_output_clamps_duty_and_notifies_callbacks(fake_gpio):
     assert ('pwm', 2, 20, 250, 0.0) in fake_gpio.calls
 
 
+@pytest.mark.parametrize(
+    ('pin_class', 'name', 'claim', 'chip', 'line', 'mapping'),
+    [
+        (gpio.DigitalOutputPin, 'DIGITAL', 'gpio_claim_output', 1, 11, 'GPIO1_B3'),
+        (gpio.PWMOutputPin, 'PWM', 'gpio_claim_output', 2, 20, 'GPIO2_C4'),
+        (gpio.ButtonPin, 'BUTTON', 'gpio_claim_alert', 0, 5, 'GPIO0_A5'),
+    ],
+)
+def test_gpio_claim_failure_reports_location_and_closes_handle(
+    fake_gpio, monkeypatch, pin_class, name, claim, chip, line, mapping
+):
+    def fail(*_args):
+        raise RuntimeError('GPIO busy')
+
+    monkeypatch.setattr(fake_gpio, claim, fail)
+    with pytest.raises(RuntimeError) as error:
+        pin_class(name)
+
+    assert f'{mapping} (/dev/gpiochip{chip} line {line})' in str(error.value)
+    assert 'GPIO busy' in str(error.value)
+    assert 'gpioinfo' in str(error.value)
+    assert ('close', chip) in fake_gpio.calls
+
+
 def test_button_and_analog_input_use_hardware_adapters(fake_gpio, fake_adc_bus):
     button = gpio.ButtonPin('BUTTON')
     fake_gpio.reads[(0, 5)] = 0
@@ -232,6 +259,17 @@ def test_analog_input_applies_adc_calibration_factor(monkeypatch, fake_adc_bus):
 
     analog = gpio.AnalogInputPin('ANALOG')
     assert analog.value == pytest.approx(1.875)
+
+
+def test_direct_gpio_and_shared_adc_settings_use_hardware_adapters(fake_gpio, fake_adc_bus):
+    gpio.PWMOutputPin('GPIO2_C4')
+    analog = gpio.AnalogInputPin({'i2c_bus': 2, 'i2c_addr': '0x48', 'channel': 2, 'calibration': 1.52})
+    second = gpio.AnalogInputPin({'i2c_bus': 2, 'i2c_addr': '0x48', 'channel': 0})
+
+    assert ('claim_output', 2, 20) in fake_gpio.calls
+    assert analog.value == pytest.approx(1.25 * 1.52)
+    assert analog.ads is second.ads
+    assert [bus.bus_id for bus in fake_adc_bus] == [2]
 
 
 def test_analog_input_reports_missing_i2c_bus(monkeypatch, fake_adc_bus):

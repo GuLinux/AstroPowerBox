@@ -1,17 +1,8 @@
 {
   "comment": "Example only: replace GPIO and I2C values with your wiring",
-  "status_led": {"type": "pwm", "pin": "LED_STATUS"},
-  "heaters": [
-    {"type": "pwm", "pin": "PWM1", "temp": {"pin": "ANALOG_IN0"}}
-  ],
+  "adc": {"adc0": {"i2c_bus": 1, "i2c_addr": "0x48"}},
+  "status_led": {"type": "pwm", "gpio": "GPIO<chip>_<port><offset>"},
+  "heaters": [{"type": "pwm", "gpio": "GPIO<chip>_<port><offset>", "temp": {"adc": "adc0:0"}}],
   "outputs": [],
-  "buttons": [],
-  "gpio": {
-    "LED_STATUS": "GPIO<chip>_<port><offset>",
-    "PWM1": "GPIO<chip>_<port><offset>"
-  },
-  "adc": {
-    "calibration": 1.0,
-    "ANALOG_IN0": {"i2c_bus": 1, "i2c_addr": "0x48", "channel": 0}
-  }
+  "buttons": []
 }

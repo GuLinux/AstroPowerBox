@@ -2,66 +2,26 @@
   "comment": "Orange Pi 5 Ultra GPIO pinout using Rockchip RK3588 GPIO mapping",
   "hardware": "Orange Pi 5 Ultra (OPI5_MAX compatible)",
   "soc": "Rockchip RK3588",
-  "status_led": {"type": "pwm", "pin": "LED_STATUS"},
-  "fan": {"type": "pwm", "pin": "FAN"},
+  "adc": {"adc0": {"i2c_bus": 2, "i2c_addr": "0x48", "calibration": 1.52}},
+  "status_led": {"type": "pwm", "gpio": "GPIO4_B3"},
+  "fan": {"type": "pwm", "gpio": "GPIO3_C1"},
   "heaters": [
-    {"type": "pwm", "pin": "PWM1", "temp": {"pin": "ANALOG_IN0", "wiring": "ntc_to_vcc"}},
-    {"type": "pwm", "pin": "PWM2", "temp": {"pin": "ANALOG_IN1", "wiring": "ntc_to_vcc"}}
+    {"type": "pwm", "gpio": "GPIO3_C2", "temp": {"wiring": "ntc_to_vcc", "adc": "adc0:0"}},
+    {"type": "pwm", "gpio": "GPIO4_A7", "temp": {"wiring": "ntc_to_vcc", "adc": "adc0:1"}}
   ],
   "outputs": [
-    {"type": "pwm", "pin": "PWM3"},
-    {"type": "pwm", "pin": "PWM4"},
-    {"type": "pwm", "pin": "PWM5"},
-    {"type": "pwm", "pin": "PWM6"}
+    {"type": "pwm", "gpio": "GPIO3_B7"},
+    {"type": "pwm", "gpio": "GPIO3_C0"},
+    {"type": "pwm", "gpio": "GPIO4_B7"},
+    {"type": "pwm", "gpio": "GPIO3_B5"}
   ],
-  "buttons": ["BTN0", "BTN1"],
-  "gpio": {
-    "PWM1": "GPIO3_C2",
-    "PWM2": "GPIO4_A7",
-    "PWM3": "GPIO3_B7",
-    "PWM4": "GPIO3_C0",
-    "PWM5": "GPIO4_B7",
-    "PWM6": "GPIO3_B5",
-    "FAN": "GPIO3_C1",
-    "BTN0": "GPIO1_A1",
-    "BTN1": "GPIO1_A2",
-    "LED_STATUS": "GPIO4_B3"
-  },
-  "adc": {
-    "calibration": 1.52,
-    "ANALOG_IN0": {
-      "i2c_bus": 2,
-      "i2c_addr": "0x48",
-      "channel": 0
-    },
-    "ANALOG_IN1": {
-      "i2c_bus": 2,
-      "i2c_addr": "0x48",
-      "channel": 1
-    },
-    "ANALOG_IN2": {
-      "i2c_bus": 2,
-      "i2c_addr": "0x48",
-      "channel": 2
-    },
-    "ANALOG_IN3": {
-      "i2c_bus": 2,
-      "i2c_addr": "0x48",
-      "channel": 3
-    },
-    "POWER_MONITOR": {
-      "i2c_bus": 2,
-      "i2c_addr": "0x49",
-      "channel": 0
-    }
-  },
+  "buttons": [{"gpio": "GPIO1_A1"}, {"gpio": "GPIO1_A2"}],
   "notes": [
     "Orange Pi 5 Ultra uses Rockchip RK3588 SoC with multiple GPIO banks",
     "GPIO chips: GPIO0-GPIO4 (5 chips)",
     "Port mapping per chip: A=0-7, B=8-15, C=16-23, D=24-31",
     "I2C bus 2 is available for ADC/sensors",
     "ADS1115 ADC at I2C address 0x48 (default)",
-    "Secondary ADS1115 can be addressed at 0x49 (address pin pulled high)",
     "GPIO3 and GPIO4 are commonly used for PWM and relays",
     "GPIO1 recommended for buttons with built-in pull-up support"
   ]
