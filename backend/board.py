@@ -8,7 +8,8 @@ from config import Config
 import protocols.wifi_manager
 import protocols.config_storage
 from status_led import StatusLed
-from board_compat import ConfigStorage, WiFiManager, pinout_config_path, gpio, asyncio
+from board_compat import ConfigStorage, WiFiManager, pinout_config_path, gpio, asyncio, simulator_gpio
+from boards.cpython.power_monitor import PowerMonitor
 
 logger = logging.getLogger(__name__)
 
@@ -88,9 +89,12 @@ class Board:
                 self.__resolve_temperature_pin_name(role, output_cfg)
             if not any(pin_id == 'status_led' for pin_id, _, _ in output_configs):
                 raise ValueError('missing status_led output definition')
+            power_config = self.pinout_config.get('power_monitor')
+            power_monitor = PowerMonitor(power_config) if power_config is not None else None
         except (AttributeError, KeyError, TypeError, ValueError) as error:
             raise RuntimeError(f"Invalid pinout configuration '{self.pinout_config_file}': {error}") from error
 
+        self.power_monitor = None if simulator_gpio else power_monitor
         self.__load_gpio_pin_definitions()
         configured_pins = {}
         for pin_id, role, output_cfg in output_configs:

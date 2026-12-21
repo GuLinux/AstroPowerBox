@@ -11,7 +11,8 @@ if os.environ.get('SIMULATOR_WIFI', '0') == '1':
     from boards.simulator.wifi_manager import SimulatorWiFiManager as WiFiManager
 else:
     from boards.cpython.wifi_manager import WiFiManager
-if os.environ.get('SIMULATOR_GPIO', '0') == '1':
+simulator_gpio = os.environ.get('SIMULATOR_GPIO', '0') == '1'
+if simulator_gpio:
     import boards.simulator.gpio as gpio
 else:
     import boards.cpython.gpio as gpio

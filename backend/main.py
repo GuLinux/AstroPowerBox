@@ -39,9 +39,10 @@ def _wifi_config_payload() -> dict:
 
 
 def _status_event_payload() -> dict:
+    power = _power_reading()
     return {
         'ambient': None,
-        'power': {
+        'power': power if power is not None else {
             'busVoltage': None,
             'current': None,
             'power': None,
@@ -51,6 +52,11 @@ def _status_event_payload() -> dict:
         'pwmOutputs': _pwm_outputs_payload()['pwmOutputs'],
         'app': {'uptime': time.monotonic() - _started_at},
     }
+
+
+def _power_reading():
+    monitor = getattr(board, 'power_monitor', None)
+    return monitor.read() if monitor is not None else None
 
 
 class SSEBroadcaster:
@@ -291,7 +297,7 @@ async def get_status(request):
     return {
         'status': 'ok',
         'uptime': time.monotonic() - _started_at,
-        'has_power_monitor': False,
+        'has_power_monitor': _power_reading() is not None,
         'has_ambient_sensor': False,
         'has_serial': False,
         'pdVoltageRequested': board.config.pd_voltage,
@@ -494,6 +500,9 @@ async def get_ambient(request):
 
 @app.route('/api/power')
 async def get_power(request):
+    reading = _power_reading()
+    if reading is not None:
+        return reading
     return _api_error('internal_error', 'Power reading not available', 500)
 
 

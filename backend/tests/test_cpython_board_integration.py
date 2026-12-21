@@ -156,6 +156,9 @@ def test_orange_pi_pinout_uses_same_file_for_roles_gpio_and_adc(monkeypatch, tmp
 
         environment.setattr(board_compat.gpio, 'AnalogInputPin', FakeAnalog)
         instance = board_module.Board()
+        assert instance.power_monitor.bus_number == 2
+        assert instance.power_monitor.address == 0x40
+        assert instance.power_monitor.shunt_ohms == 0.04
         assert (4, 11, 1000, 0) in fake_lgpio.pwm
         assert (3, 18, 1000, 0) in fake_lgpio.pwm
         assert set(instance.output_pins) == {'status_led', 'fan', 'heater_0', 'heater_1',
@@ -265,6 +268,52 @@ def test_named_adc_references_read_channels_and_reuse_devices(monkeypatch, cpyth
 
     assert devices == [(2, 0x48, 1), (1, 0x49, 1)]
     assert [instance.heater_temperature_pins[f'heater_{i}'].value for i in range(3)] == [1.5, 2.25, 1.25]
+
+
+def test_ina219_and_ads1115_use_same_configured_bus(monkeypatch, cpython_board, tmp_path):
+    instance, _ = cpython_board
+    path = tmp_path / 'shared-i2c.json'
+    path.write_text(json.dumps({
+        'status_led': {'type': 'pwm', 'gpio': 'GPIO0_A1'},
+        'heaters': [{'type': 'pwm', 'gpio': 'GPIO0_A2', 'temp': {'adc': 'adc0:0'}}],
+        'adc': {'adc0': {'i2c_bus': 2, 'i2c_addr': '0x48'}},
+        'power_monitor': {'type': 'ina219', 'i2c_bus': 2, 'i2c_addr': '0x40', 'shunt_ohms': 0.04},
+    }))
+    monkeypatch.setattr(board, 'pinout_config_path', str(path))
+    devices = []
+
+    class FakeBus:
+        def __init__(self, number):
+            self.number = number
+
+        def deinit(self):
+            pass
+
+    class FakeADC:
+        def __init__(self, bus, address, gain):
+            devices.append((bus.number, address))
+
+    class FakeAnalog:
+        def __init__(self, adc, channel):
+            self.voltage = 2.0
+
+    class FakeINA:
+        def __init__(self, bus, addr):
+            devices.append((bus.number, addr))
+            self.bus_voltage = 12.0
+            self.shunt_voltage = 0.08
+
+    monkeypatch.setitem(sys.modules, 'adafruit_extended_bus', SimpleNamespace(ExtendedI2C=FakeBus))
+    monkeypatch.setitem(sys.modules, 'adafruit_ads1x15', SimpleNamespace())
+    monkeypatch.setitem(sys.modules, 'adafruit_ads1x15.ads1115', SimpleNamespace(ADS1115=FakeADC))
+    monkeypatch.setitem(sys.modules, 'adafruit_ads1x15.analog_in', SimpleNamespace(AnalogIn=FakeAnalog))
+    monkeypatch.setitem(sys.modules, 'adafruit_ina219', SimpleNamespace(INA219=FakeINA))
+    monkeypatch.setattr(board_compat.gpio.AnalogInputPin, '_ads_instances', {})
+
+    instance = type(instance)()
+    assert instance.heater_temperature_pins['heater_0'].value == 2.0
+    assert instance.power_monitor.read()['current'] == 2.0
+    assert devices == [(2, 0x48), (2, 0x40)]
 
 
 def test_obsolete_separate_gpio_config_fails_clearly(monkeypatch, cpython_board):

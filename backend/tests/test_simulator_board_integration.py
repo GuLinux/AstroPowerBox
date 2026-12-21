@@ -1,5 +1,6 @@
 import importlib
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -127,3 +128,16 @@ def test_simulator_board_reports_heater_temperature_inputs(simulator_board):
     assert isinstance(heater_1['temperature'], float)
     assert 0.0 < heater_0['temperature'] < 80.0
     assert 0.0 < heater_1['temperature'] < 80.0
+
+
+def test_simulator_does_not_initialize_configured_power_monitor(simulator_board, monkeypatch, tmp_path):
+    _, board_module, _ = simulator_board
+    path = tmp_path / 'with-monitor.json'
+    path.write_text(json.dumps({
+        'status_led': {'type': 'pwm', 'pin': 'LED'},
+        'power_monitor': {'type': 'ina219', 'i2c_bus': 2, 'i2c_addr': '0x40', 'shunt_ohms': 0.04},
+    }))
+    monkeypatch.setattr(board_module, 'pinout_config_path', str(path))
+    monkeypatch.setitem(sys.modules, 'adafruit_extended_bus', None)
+    monkeypatch.setitem(sys.modules, 'adafruit_ina219', None)
+    assert board_module.Board().power_monitor is None

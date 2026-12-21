@@ -60,6 +60,9 @@ connecting hardware. The default `config_files/pinout.json` is for simulation.
 See [pinout configuration](config_files/GPIO_CONFIG_README.md) for the format
 and migration from separate files. Pinout selection is not exposed by the API.
 
-Unsupported ambient and power readings are `null` or unavailable; USB-PD,
+The Orange Pi example enables an INA219 on I²C bus 2 at `0x40`. Verify its
+configured shunt resistance against your HAT before trusting current or power.
+Absent or unreadable power monitors and unsupported ambient readings are
+`null` or unavailable; battery charge estimation is not implemented. USB-PD,
 `/api/metrics` and `/api/logs` are ESP32-only. CPython history is in memory
 and bounded to 300 snapshots.

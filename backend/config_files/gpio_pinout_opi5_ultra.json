@@ -3,6 +3,7 @@
   "hardware": "Orange Pi 5 Ultra (OPI5_MAX compatible)",
   "soc": "Rockchip RK3588",
   "adc": {"adc0": {"i2c_bus": 2, "i2c_addr": "0x48", "calibration": 1.52}},
+  "power_monitor": {"type": "ina219", "i2c_bus": 2, "i2c_addr": "0x40", "shunt_ohms": 0.04},
   "status_led": {"type": "pwm", "gpio": "GPIO4_B3"},
   "fan": {"type": "pwm", "gpio": "GPIO3_C1"},
   "heaters": [

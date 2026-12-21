@@ -9,6 +9,7 @@ wiring on your board before use.** The default `pinout.json` is for simulation.
 ```json
 {
   "adc": {"adc0": {"i2c_bus": 2, "i2c_addr": "0x48", "calibration": 1.0}},
+  "power_monitor": {"type": "ina219", "i2c_bus": 2, "i2c_addr": "0x40", "shunt_ohms": 0.04},
   "status_led": {"type": "pwm", "gpio": "GPIO4_B3"},
   "heaters": [{
     "type": "pwm", "gpio": "GPIO3_C2",
@@ -25,6 +26,13 @@ Each device's optional `calibration` scales its voltage (default 1.0). ADC
 inputs cannot be used as outputs.
 Optional `fan`, `thermistor`, and per-heater `temp` model settings are supported.
 Missing or unreadable ADC hardware is reported as unavailable.
+
+`power_monitor` is optional. Its `shunt_ohms` must match the installed shunt;
+0.04 Ω is the ESP32 reference value, not a verified value for every HAT.
+Current is calculated from shunt voltage and resistance, and power from bus
+voltage and current. Readings are unavailable on I²C errors or in simulation;
+battery charge estimation is not implemented. The INA219 and ADS1115 can use
+the same I²C bus at different addresses.
 
 `GPIO busy` means a line could not be claimed, independently of `/dev`
 permissions. Run `gpioinfo` (from the libgpiod tools) to inspect line usage and
