@@ -25,6 +25,16 @@ npm ci
 ASTROPOWERBOX_HOST=localhost:5000 npm run dev
 ```
 
+To serve a production frontend from CPython instead, install frontend
+dependencies with `cd frontend && npm ci`, then run from the repository root:
+
+```bash
+python scripts/build-backend-frontend.py
+```
+
+This builds the frontend and copies it into `backend/static/`, replacing
+matching files and removing their stale `.gz` versions.
+
 For hardware, grant a dedicated group access to all GPIO chips (this permits
 members to control any available GPIO line). From the repository root:
 
