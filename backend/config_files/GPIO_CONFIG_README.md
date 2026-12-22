@@ -10,6 +10,7 @@ wiring on your board before use.** The default `pinout.json` is for simulation.
 {
   "adc": {"adc0": {"i2c_bus": 2, "i2c_addr": "0x48", "calibration": 1.0}},
   "power_monitor": {"type": "ina219", "i2c_bus": 2, "i2c_addr": "0x40", "shunt_ohms": 0.04},
+  "ambient_sensor": {"type": "sht4x", "i2c_bus": 2, "i2c_addr": "0x44"},
   "status_led": {"type": "pwm", "gpio": "GPIO4_B3"},
   "heaters": [{
     "type": "pwm", "gpio": "GPIO3_C2",
@@ -33,6 +34,17 @@ Current is calculated from shunt voltage and resistance, and power from bus
 voltage and current. Readings are unavailable on I²C errors or in simulation;
 battery charge estimation is not implemented. The INA219 and ADS1115 can use
 the same I²C bus at different addresses.
+
+`ambient_sensor` is optional. Configure the SHT4x bus and address for the
+installed hardware; the address shown is an example, not a verified HAT
+address. It supplies ambient temperature, humidity and dewpoint; readings are
+unavailable on I²C errors, stale samples or in simulation.
+
+Automatic heater modes require a valid heater temperature; dewpoint mode also
+requires an available ambient dewpoint. On sensor loss the software turns the
+output off and does not automatically resume it. A Linux process or I²C bus
+can stall or stop, so these checks are not a substitute for independent
+hardware over-temperature and output protection.
 
 `GPIO busy` means a line could not be claimed, independently of `/dev`
 permissions. Run `gpioinfo` (from the libgpiod tools) to inspect line usage and

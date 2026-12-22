@@ -43,7 +43,7 @@ def _wifi_config_payload() -> dict:
 def _status_event_payload() -> dict:
     power = _power_reading()
     return {
-        'ambient': None,
+        'ambient': _ambient_reading(),
         'power': power if power is not None else {
             'busVoltage': None,
             'current': None,
@@ -59,6 +59,12 @@ def _status_event_payload() -> dict:
 def _power_reading():
     monitor = getattr(board, 'power_monitor', None)
     return monitor.read() if monitor is not None else None
+
+
+def _ambient_reading():
+    if hasattr(board, 'get_ambient_reading'):
+        return board.get_ambient_reading()
+    return getattr(board, 'ambient_reading', None)
 
 
 class SSEBroadcaster:
@@ -174,6 +180,7 @@ def _pwm_outputs_payload() -> dict:
         startup_profiles = getattr(board.config, 'pwm_output_startup', {})
         startup_profile = startup_profiles.get(pin_id) if isinstance(startup_profiles, dict) else None
         apply_at_startup = isinstance(startup_profile, dict)
+        active_profile = getattr(board, '_active_pwm_profiles', {}).get(pin_id)
 
         mode = 'fixed' if state.get('on', False) else 'off'
         max_duty = _clamp_duty(state.get('duty', 0.0))
@@ -182,15 +189,24 @@ def _pwm_outputs_payload() -> dict:
         dewpoint_offset = None
         ramp_offset = 0.0
 
-        if isinstance(startup_profile, dict):
-            mode = str(startup_profile.get('mode', mode))
-            max_duty = _clamp_duty(startup_profile.get('max_duty', max_duty))
-            min_duty = _clamp_duty(startup_profile.get('min_duty', min_duty))
-            target_temperature = _optional_float(startup_profile.get('target_temperature'))
-            dewpoint_offset = _optional_float(startup_profile.get('dewpoint_offset'))
-            ramp_offset = _optional_float(startup_profile.get('ramp_offset'))
+        unavailable_startup = isinstance(startup_profile, dict) and startup_profile.get('mode', 'fixed') not in ('off', 'fixed') and active_profile is None
+        current_profile = active_profile
+        if isinstance(current_profile, dict):
+            mode = str(current_profile.get('mode', mode))
+            max_duty = _clamp_duty(current_profile.get('max_duty', max_duty))
+            min_duty = _clamp_duty(current_profile.get('min_duty', min_duty))
+            target_temperature = _optional_float(current_profile.get('target_temperature'))
+            dewpoint_offset = _optional_float(current_profile.get('dewpoint_offset'))
+            ramp_offset = _optional_float(current_profile.get('ramp_offset'))
             ramp_offset = 0.0 if ramp_offset is None else max(0.0, ramp_offset)
 
+        supported_modes = ['off', 'fixed']
+        if (hasattr(board, 'automatic_pwm_available') and board.automatic_pwm_available()
+                and board.has_temperature_sensor(pin_id)):
+            supported_modes.append('target_temperature')
+            ambient = _ambient_reading()
+            if ambient and ambient.get('dewpoint') is not None:
+                supported_modes.append('dewpoint')
         pwm_output = {
             'type': 'heater' if state.get('role') == 'heater' else 'output',
             'active': bool(state.get('on', False)),
@@ -199,7 +215,10 @@ def _pwm_outputs_payload() -> dict:
             'max_duty': max_duty,
             'apply_at_startup': apply_at_startup,
             'has_temperature': state.get('temperature') is not None,
+            'supported_modes': supported_modes,
         }
+        if unavailable_startup:
+            pwm_output['startup_profile_unsupported'] = True
         temperature = state.get('temperature')
         if temperature is not None:
             pwm_output['temperature'] = temperature
@@ -300,7 +319,7 @@ async def get_status(request):
         'status': 'ok',
         'uptime': time.monotonic() - _started_at,
         'has_power_monitor': _power_reading() is not None,
-        'has_ambient_sensor': False,
+        'has_ambient_sensor': _ambient_reading() is not None,
         'has_serial': False,
         'pdVoltageRequested': board.config.pd_voltage,
     }
@@ -429,6 +448,8 @@ async def set_pwm_output(request):
     mode = payload.get('mode')
     if mode not in ('off', 'fixed', 'dewpoint', 'target_temperature'):
         return _api_error('bad_request', 'mode is required and must be supported', 400)
+    if mode in ('dewpoint', 'target_temperature') and not hasattr(board, 'set_automatic_pwm'):
+        return _api_error('bad_request', 'Automatic PWM modes are not supported on CPython', 400)
     try:
         max_duty = _payload_float(payload, 'max_duty', 0.0, 1.0, required=mode != 'off')
         if mode == 'dewpoint':
@@ -445,22 +466,29 @@ async def set_pwm_output(request):
     if mode in ('dewpoint', 'target_temperature') and not board.has_temperature_sensor(pin_id):
         return _api_error('internal_error', 'PWM output has no temperature sensor', 500)
 
-    if mode == 'off':
+    if mode in ('dewpoint', 'target_temperature'):
+        profile = _build_startup_profile(payload, max_duty, current_state)
+        try:
+            board.set_automatic_pwm(pin_id, profile)
+        except ValueError as error:
+            return _api_error('bad_request', str(error), 400)
+    elif mode == 'off':
         duty = 0.0
     else:
         if max_duty is None:
             return _api_error('bad_request', 'max_duty is required', 400)
         duty = max_duty
 
-    if output_pin.is_pwm:
-        logger.debug(f'Setting duty cycle for PWM output pin {pin_id} to {duty}')
-        output_pin.duty = duty
-    else:
-        logger.debug(f'Setting digital output pin {pin_id} to {"on" if duty > 0 else "off"}')
-        output_pin.on = duty > 0
+    if mode not in ('dewpoint', 'target_temperature'):
+        if hasattr(board, 'clear_automatic_pwm'):
+            board.clear_automatic_pwm(pin_id)
+        if output_pin.is_pwm:
+            output_pin.duty = duty
+        else:
+            output_pin.on = duty > 0
 
     if 'apply_at_startup' in payload:
-        startup_profile = _build_startup_profile(payload, duty, current_state)
+        startup_profile = _build_startup_profile(payload, max_duty if mode != 'off' else 0.0, current_state)
         board.set_pwm_output_startup(pin_id, startup_profile, bool(payload.get('apply_at_startup')))
 
     return {'status': 'ok', **_pwm_outputs_payload()}
@@ -502,6 +530,9 @@ async def set_pd_voltage(request):
 
 @app.route('/api/ambient')
 async def get_ambient(request):
+    reading = _ambient_reading()
+    if reading is not None:
+        return reading
     return _api_error('internal_error', 'Ambient reading not available', 500)
 
 

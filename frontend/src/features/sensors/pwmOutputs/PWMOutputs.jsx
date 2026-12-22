@@ -100,7 +100,7 @@ const PWMOutputsChart = ({type, showTemperature=true}) => {
 
 const PWMOutputMode = ({mode}) => <option value={mode}>{PWMOutputModes[mode]}</option>
 
-const SetPWMOutputModal = ({pwmOutput: originalPWMOutput, show, onClose, index}) => {
+export const SetPWMOutputModal = ({pwmOutput: originalPWMOutput, show, onClose, index}) => {
     const [pwmOutput, setPWMOutput] = useState({target_temperature: 25, dewpoint_offset: 5, ...originalPWMOutput, duty: originalPWMOutput.duty === 0 ? 1 : originalPWMOutput.duty});
     const updatePWMOutput = (field, parser = value => value) => event => setPWMOutput({...pwmOutput, [field]: parser(event.target.value) })
     const dispatch = useDispatch()
@@ -114,13 +114,14 @@ const SetPWMOutputModal = ({pwmOutput: originalPWMOutput, show, onClose, index})
         </Modal.Header>
         <Modal.Body>
             <Form>
+                {originalPWMOutput.startup_profile_unsupported && <p className="text-warning">The saved automatic startup mode could not be applied because its sensor readings or settings were unavailable.</p>}
                 <Form.Group className='mb-3'>
                     <Form.Label>Mode</Form.Label>
                     <Form.Select value={pwmOutput.mode} onChange={updatePWMOutput('mode')}>
                         <PWMOutputMode mode='off' />
                         <PWMOutputMode mode='fixed' />
-                        { originalPWMOutput.has_temperature && <PWMOutputMode mode='target_temperature' /> }
-                        { originalPWMOutput.has_temperature && <PWMOutputMode mode='dewpoint' /> }
+                        { originalPWMOutput.has_temperature && (!originalPWMOutput.supported_modes || originalPWMOutput.supported_modes.includes('target_temperature')) && <PWMOutputMode mode='target_temperature' /> }
+                        { originalPWMOutput.has_temperature && (!originalPWMOutput.supported_modes || originalPWMOutput.supported_modes.includes('dewpoint')) && <PWMOutputMode mode='dewpoint' /> }
                     </Form.Select>
                 </Form.Group>
                 <Collapse in={pwmOutput.mode !== 'off'}>

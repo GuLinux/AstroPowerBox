@@ -210,7 +210,8 @@ def test_restore_pwm_outputs_at_startup_applies_saved_profile():
 
     board.restore_pwm_outputs_at_startup()
 
-    assert board.output_pins['heater_0'].duty == 0.55
+    assert board.output_pins['heater_0'].duty == 0.0
+    assert board.config.pwm_output_startup['heater_0']['mode'] == 'target_temperature'
     assert board.output_pins['output_0'].duty == 0.0
 
 

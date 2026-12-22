@@ -244,7 +244,7 @@ def test_set_pwm_output_can_persist_apply_at_startup(monkeypatch):
 
     payload = asyncio.run(main.set_pwm_output(_Request({
         'index': 0,
-        'mode': 'target_temperature',
+        'mode': 'fixed',
         'duty': 0.6,
         'max_duty': 0.6,
         'min_duty': 0.2,
@@ -255,17 +255,44 @@ def test_set_pwm_output_can_persist_apply_at_startup(monkeypatch):
     })))
 
     startup = main.board.config.pwm_output_startup['output_0']
-    assert startup['mode'] == 'target_temperature'
+    assert startup['mode'] == 'fixed'
     assert startup['max_duty'] == 0.6
     assert startup['min_duty'] == 0.2
-    assert startup['target_temperature'] == 22.0
+    assert startup['target_temperature'] is None
     assert startup['dewpoint_offset'] is None
-    assert startup['target_temperature'] == 22.0
+    assert startup['target_temperature'] is None
     assert startup['ramp_offset'] == 1.5
     assert payload['pwmOutputs'][0]['apply_at_startup'] is True
-    assert payload['pwmOutputs'][0]['mode'] == 'target_temperature'
+    assert payload['pwmOutputs'][0]['mode'] == 'fixed'
     assert payload['status'] == 'ok'
     assert 'dewpoint_offset' not in payload['pwmOutputs'][0]
+
+
+def test_automatic_pwm_modes_are_rejected_without_changing_output_or_startup(monkeypatch):
+    main = _import_main(monkeypatch)
+    main.board = _FakePWMBoard()
+    main.board.output_pins['output_0'].duty = 0.3
+    for mode in ('target_temperature', 'dewpoint'):
+        payload, status = asyncio.run(main.set_pwm_output(_Request({
+            'index': 0, 'mode': mode, 'max_duty': 0.8, 'apply_at_startup': True,
+        })))
+        assert status == 400
+        assert 'not supported' in payload['error']
+        assert main.board.output_pins['output_0'].duty == 0.3
+        assert main.board.config.pwm_output_startup == {}
+
+
+def test_unsupported_startup_profile_is_not_reported_as_running(monkeypatch):
+    main = _import_main(monkeypatch)
+    main.board = _FakePWMBoard()
+    main.board.config.pwm_output_startup = {
+        'output_0': {'mode': 'target_temperature', 'max_duty': 0.8},
+    }
+
+    output = main._pwm_outputs_payload()['pwmOutputs'][0]
+    assert output['mode'] == 'off'
+    assert output['startup_profile_unsupported'] is True
+    assert output['supported_modes'] == ['off', 'fixed']
 
 
 def test_set_pwm_output_can_clear_apply_at_startup(monkeypatch):

@@ -2,13 +2,16 @@ import json
 import logging
 import math
 import os
+import time
 from protocols.typing_compat import Callable
 import protocols.gpio
 from config import Config
+from pwm_control import automatic_duty
 import protocols.wifi_manager
 import protocols.config_storage
 from status_led import StatusLed
 from board_compat import ConfigStorage, WiFiManager, pinout_config_path, gpio, asyncio, simulator_gpio
+from boards.cpython.ambient_sensor import AmbientSensor
 from boards.cpython.power_monitor import PowerMonitor
 
 logger = logging.getLogger(__name__)
@@ -41,9 +44,12 @@ class Board:
 
     async def start(self):
         self.apply_fan_duty()
-        self.restore_pwm_outputs_at_startup()
         if len(getattr(self, 'heater_temperature_pins', {})) > 0:
-            asyncio.create_task(self.__temperature_stream_loop())
+            self._temperature_control_task = asyncio.create_task(self.__temperature_stream_loop())
+            await asyncio.sleep(0)
+        self.restore_pwm_outputs_at_startup()
+        if getattr(self, 'ambient_sensor', None) is not None:
+            asyncio.create_task(self.__ambient_stream_loop())
         await self.status_led.start()
 
     def __init__(self):
@@ -53,6 +59,9 @@ class Board:
         self._pin_update_listeners: list[Callable[[dict], None]] = []
         self.pin_states = {}
         self.output_pins = {}
+        self._active_pwm_profiles = {}
+        self._pending_startup_profiles = {}
+        self._temperature_control_task = None
         self.button_pins = {}
         self.fan_pin_id = None
         self.heater_temperature_pin_names = {}
@@ -91,10 +100,15 @@ class Board:
                 raise ValueError('missing status_led output definition')
             power_config = self.pinout_config.get('power_monitor')
             power_monitor = PowerMonitor(power_config) if power_config is not None else None
+            ambient_config = self.pinout_config.get('ambient_sensor')
+            ambient_sensor = AmbientSensor(ambient_config) if ambient_config is not None else None
         except (AttributeError, KeyError, TypeError, ValueError) as error:
             raise RuntimeError(f"Invalid pinout configuration '{self.pinout_config_file}': {error}") from error
 
         self.power_monitor = None if simulator_gpio else power_monitor
+        self.ambient_sensor = None if simulator_gpio else ambient_sensor
+        self.ambient_reading = None
+        self._ambient_updated_at = 0.0
         self.__load_gpio_pin_definitions()
         configured_pins = {}
         for pin_id, role, output_cfg in output_configs:
@@ -144,7 +158,17 @@ class Board:
             if output_pin is None or not output_pin.is_pwm:
                 continue
             mode = str(profile.get('mode', 'fixed')) if isinstance(profile, dict) else 'fixed'
-            if mode == 'off':
+            if mode in ('target_temperature', 'dewpoint'):
+                output_pin.duty = 0.0
+                if mode == 'dewpoint' and getattr(self, 'ambient_sensor', None) is not None:
+                    self._pending_startup_profiles[pin_id] = profile
+                else:
+                    try:
+                        self.set_automatic_pwm(pin_id, profile)
+                    except ValueError as error:
+                        logger.warning("Not restoring PWM mode for '%s': %s", pin_id, error)
+                continue
+            if mode != 'fixed':
                 output_pin.duty = 0.0
                 continue
 
@@ -165,8 +189,42 @@ class Board:
         self.config.pwm_output_startup = startup
         self.config.save()
 
+    def clear_automatic_pwm(self, pin_id):
+        getattr(self, '_active_pwm_profiles', {}).pop(pin_id, None)
+        getattr(self, '_pending_startup_profiles', {}).pop(pin_id, None)
+
+    def set_automatic_pwm(self, pin_id, profile):
+        if not self.automatic_pwm_available():
+            raise ValueError('Automatic mode requires a running temperature control loop')
+        if not self.has_temperature_sensor(pin_id):
+            raise ValueError('Automatic mode requires valid settings and sensor readings')
+        self.__refresh_heater_temperatures()
+        temperature = self.pin_states.get(pin_id, {}).get('temperature')
+        duty = automatic_duty(profile, temperature, self.get_ambient_reading())
+        if duty is None:
+            raise ValueError('Automatic mode requires valid settings and sensor readings')
+        self.clear_automatic_pwm(pin_id)
+        self._active_pwm_profiles[pin_id] = dict(profile)
+        self.output_pins[pin_id].duty = duty
+
+    def automatic_pwm_available(self):
+        task = getattr(self, '_temperature_control_task', None)
+        return task is not None and not task.done()
+
+    def regulate_automatic_pwm(self, *, refresh=True):
+        if refresh:
+            self.__refresh_heater_temperatures()
+        for pin_id, profile in list(self._active_pwm_profiles.items()):
+            temperature = self.pin_states.get(pin_id, {}).get('temperature')
+            duty = automatic_duty(profile, temperature, self.get_ambient_reading())
+            if duty is None:
+                logger.warning("Sensor unavailable for '%s'; switching automatic PWM off", pin_id)
+                self.clear_automatic_pwm(pin_id)
+                duty = 0.0
+            self.output_pins[pin_id].duty = duty
+
     def has_temperature_sensor(self, pin_id: str) -> bool:
-        return pin_id in self.heater_temperature_pins
+        return pin_id in getattr(self, 'heater_temperature_pins', {})
         
 
     def __load_output(self, pin_id: str, role: str, config: dict):
@@ -427,12 +485,41 @@ class Board:
         return event
 
     async def __temperature_stream_loop(self):
+        try:
+            while True:
+                changed = self.__refresh_heater_temperatures()
+                self.regulate_automatic_pwm(refresh=False)
+                if changed and len(self._pin_update_listeners) > 0:
+                    event = self.__build_pin_event_snapshot()
+                    for callback in self._pin_update_listeners:
+                        callback(event)
+                await asyncio.sleep(self.temperature_stream_interval_s)
+        finally:
+            self._temperature_control_task = None
+            for pin_id in list(self._active_pwm_profiles):
+                self.clear_automatic_pwm(pin_id)
+                try:
+                    self.output_pins[pin_id].duty = 0.0
+                except Exception:
+                    logger.exception("Failed to switch off automatic PWM '%s'", pin_id)
+
+    async def __ambient_stream_loop(self):
         while True:
-            if self.__refresh_heater_temperatures() and len(self._pin_update_listeners) > 0:
-                event = self.__build_pin_event_snapshot()
-                for callback in self._pin_update_listeners:
-                    callback(event)
-            await asyncio.sleep(self.temperature_stream_interval_s)
+            self.ambient_reading = await asyncio.to_thread(self.ambient_sensor.read)
+            self._ambient_updated_at = time.monotonic()
+            pending = self._pending_startup_profiles
+            self._pending_startup_profiles = {}
+            for pin_id, profile in pending.items():
+                try:
+                    self.set_automatic_pwm(pin_id, profile)
+                except ValueError as error:
+                    logger.warning("Not restoring PWM mode for '%s': %s", pin_id, error)
+            await asyncio.sleep(5)
+
+    def get_ambient_reading(self):
+        if time.monotonic() - getattr(self, '_ambient_updated_at', 0) > 15:
+            return None
+        return getattr(self, 'ambient_reading', None)
 
     def __collect_button_configs(self) -> list[tuple[str, str]]:
         button_configs: list[tuple[str, str]] = []

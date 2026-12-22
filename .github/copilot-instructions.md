@@ -71,3 +71,10 @@ request; never flash a device or overwrite device data without confirmation.
 - CPython history is in-memory and bounded; unsupported sensor/power readings
   remain `null`. ESP32-only `/api/metrics` and `/api/logs` are currently not
   implemented in CPython.
+- CPython automatic heater modes require a running control loop and valid
+  heater readings; dewpoint also requires a fresh ambient reading. Sensor loss
+  switches the automatic output off without deleting its startup profile.
+  Software fail-off is not a substitute for independent hardware protection.
+- CPython SHT4x sensing is optional and disabled in simulation. The Orange Pi
+  HAT's sensor address and INA219 shunt must be verified before trusting or
+  enabling hardware readings. See `backend/README.md` for platform differences.
