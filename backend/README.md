@@ -71,3 +71,7 @@ System information reports the selected pinout's `hardware` and, when run
 from a Git checkout, the current commit's UTC time, commit ID and worktree
 state. These Git fields are unavailable if Git or the checkout is missing;
 the commit time is not a build or deployment timestamp.
+
+On Linux, system information also reports CPU 0's maximum frequency from
+`cpuinfo_max_freq`, when provided by the CPU frequency driver. It is not the
+current frequency and may not represent every core on heterogeneous systems.

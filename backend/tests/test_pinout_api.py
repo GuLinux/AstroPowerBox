@@ -56,6 +56,7 @@ def test_pinout_routes_absent_and_config_responses_exclude_old_selection(monkeyp
         'gitCommit': 'a' * 40,
         'gitDirty': False,
     })
+    monkeypatch.setattr(main, 'cpu_max_frequency_mhz', lambda: 1800.0)
     client = TestClient(main.app)
 
     async def verify():
@@ -191,6 +192,8 @@ def test_pinout_routes_absent_and_config_responses_exclude_old_selection(monkeyp
         info = await client.get('/api/info')
         assert info.status_code == 200
         assert info.json['status'] == 'ok'
+        assert info.json['esp']['cpuFreqMHz'] is None
+        assert info.json['esp']['cpuFreqMaxMHz'] == 1800.0
         assert set(info.json['mem']) == {
             'heapSize', 'freeHeap', 'usedHeap', 'maxAllocHeap',
             'freePsRam', 'psRamSize', 'usedPsRam', 'maxAllocPsRam',

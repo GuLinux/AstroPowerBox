@@ -106,8 +106,8 @@ export const System = () => {
                     <td>{appInfo.esp.chipCores}</td>
                 </tr>
                 <tr>
-                    <th scope="row">Frequency</th>
-                    <td><Number value={appInfo.esp.cpuFreqMHz} /> MHz</td>
+                    <th scope="row">{appInfo.esp.cpuFreqMaxMHz !== undefined ? 'Maximum frequency' : 'Frequency'}</th>
+                    <td><Number value={appInfo.esp.cpuFreqMaxMHz ?? appInfo.esp.cpuFreqMHz} /> MHz</td>
                 </tr>
                 <tr>
                     <th scope="row">Backend last change (UTC)</th>

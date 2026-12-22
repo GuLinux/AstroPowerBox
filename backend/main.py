@@ -11,6 +11,7 @@ from board_compat import asyncio, server_port, server_debug
 from board import Board
 from build_info import git_metadata
 from config import WiFi
+from system_info import cpu_max_frequency_mhz
 
 logger = logging.getLogger(__name__)
 
@@ -367,6 +368,7 @@ async def get_info(request):
             'chipModel': os.uname().machine,
             'chipCores': os.cpu_count() or 1,
             'cpuFreqMHz': None,
+            'cpuFreqMaxMHz': cpu_max_frequency_mhz(),
         },
         'build': build,
     }
