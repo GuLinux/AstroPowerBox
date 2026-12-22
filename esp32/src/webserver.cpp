@@ -14,6 +14,7 @@
 #include "commandparser.h"
 #include "fan.h"
 #include "asyncbufferedtcplogger.h"
+#include "apb_build_metadata.h"
 
 #define LOG_SCOPE "APB::WebServer "
 
@@ -260,6 +261,18 @@ void APB::WebServer::onGetESPInfo(AsyncWebServerRequest *request) {
     response.root()["esp"]["chipModel"] = ESP.getChipModel();
     response.root()["esp"]["chipCores"] = ESP.getChipCores();
     response.root()["esp"]["cpuFreqMHz"] = ESP.getCpuFreqMHz();
+    response.root()["build"]["timestamp"] = APB_BUILD_TIMESTAMP;
+    response.root()["build"]["environment"] = APB_BUILD_ENVIRONMENT;
+    if (APB_BUILD_GIT_COMMIT[0]) {
+        response.root()["build"]["gitCommit"] = APB_BUILD_GIT_COMMIT;
+    } else {
+        response.root()["build"]["gitCommit"] = nullptr;
+    }
+    if (APB_BUILD_GIT_DIRTY >= 0) {
+        response.root()["build"]["gitDirty"] = APB_BUILD_GIT_DIRTY != 0;
+    } else {
+        response.root()["build"]["gitDirty"] = nullptr;
+    }
 }
 
 void APB::WebServer::onPostSetPWMOutputs(AsyncWebServerRequest *request, JsonVariant &json) {

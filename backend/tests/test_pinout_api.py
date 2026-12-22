@@ -189,6 +189,9 @@ def test_pinout_routes_absent_and_config_responses_exclude_old_selection(monkeyp
             'heapSize', 'freeHeap', 'usedHeap', 'maxAllocHeap',
             'freePsRam', 'psRamSize', 'usedPsRam', 'maxAllocPsRam',
         }
+        assert info.json['build'] == {
+            'timestamp': None, 'environment': None, 'gitCommit': None, 'gitDirty': None,
+        }
 
         for response in [
             await client.post('/api/config/write'),

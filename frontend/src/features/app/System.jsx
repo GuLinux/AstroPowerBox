@@ -24,6 +24,8 @@ export const System = () => {
     if(!appInfo.ready) {
         return <Spinner />
     }
+    const build = appInfo.build ?? {};
+    const commit = build.gitCommit;
     
     return <>
         <Table size='sm'>
@@ -106,6 +108,26 @@ export const System = () => {
                 <tr>
                     <th scope="row">Frequency</th>
                     <td><Number value={appInfo.esp.cpuFreqMHz} /> MHz</td>
+                </tr>
+                <tr>
+                    <th scope="row">Compiled (UTC)</th>
+                    <td>{build.timestamp ?? 'N/A'}</td>
+                </tr>
+                <tr>
+                    <th scope="row">PlatformIO environment</th>
+                    <td>{build.environment ?? 'N/A'}</td>
+                </tr>
+                <tr>
+                    <th scope="row">Git commit</th>
+                    <td style={{overflowWrap: 'anywhere'}}>
+                        {commit && /^[0-9a-f]{40,64}$/i.test(commit)
+                            ? <a href={`https://github.com/GuLinux/AstroPowerBox/compare/${commit}...main`}>{commit}</a>
+                            : (commit ?? 'N/A')}
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row">Git worktree</th>
+                    <td>{build.gitDirty === true ? 'Uncommitted changes' : build.gitDirty === false ? 'Clean' : 'N/A'}</td>
                 </tr>
             </tbody>
         </Table>

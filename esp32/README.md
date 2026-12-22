@@ -16,4 +16,9 @@ pio run -d esp32 -e esp32_s3_wroom_n8r2 -t buildfs
 assets. Neither command flashes the device. Use the PlatformIO environment
 appropriate for your board.
 
+System information shows the UTC build time, PlatformIO environment, Git
+commit and worktree state. The commit links to a comparison with `main`.
+Git metadata is unavailable outside a checkout; ignored files and external
+build settings are not included in the worktree state or comparison.
+
 Hardware design: [AstroPowerBox PCB](https://oshwlab.com/marco.gulino/astropowerbox).

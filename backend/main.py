@@ -364,6 +364,12 @@ async def get_info(request):
             'chipCores': os.cpu_count() or 1,
             'cpuFreqMHz': None,
         },
+        'build': {
+            'timestamp': None,
+            'environment': None,
+            'gitCommit': None,
+            'gitDirty': None,
+        },
     }
 
 
