@@ -17,7 +17,9 @@ assets. Neither command flashes the device. Use the PlatformIO environment
 appropriate for your board.
 
 System information shows the UTC build time, PlatformIO environment, Git
-commit and worktree state. The commit links to a comparison with `main`.
+commit and worktree state. The shared UI labels the first two as build/commit
+time and build environment/pinout hardware, respectively. The commit links to a
+comparison with `main`.
 Git metadata is unavailable outside a checkout; ignored files and external
 build settings are not included in the worktree state or comparison.
 

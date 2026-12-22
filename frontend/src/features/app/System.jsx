@@ -110,11 +110,11 @@ export const System = () => {
                     <td><Number value={appInfo.esp.cpuFreqMHz} /> MHz</td>
                 </tr>
                 <tr>
-                    <th scope="row">Compiled (UTC)</th>
+                    <th scope="row">Backend last change (UTC)</th>
                     <td>{build.timestamp ?? 'N/A'}</td>
                 </tr>
                 <tr>
-                    <th scope="row">PlatformIO environment</th>
+                    <th scope="row">Backend environment</th>
                     <td>{build.environment ?? 'N/A'}</td>
                 </tr>
                 <tr>

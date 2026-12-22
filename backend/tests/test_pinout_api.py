@@ -18,6 +18,7 @@ def test_pinout_routes_absent_and_config_responses_exclude_old_selection(monkeyp
     class FakeBoard:
         def __init__(self):
             self.config = Config(JsonConfigStorage())
+            self.pinout_config = {'hardware': 'Raspberry Pi'}
             self.wifi_manager = types.SimpleNamespace(
                 connect_stations=self._connect_stations,
                 get_api_status=self._get_api_status,
@@ -50,6 +51,11 @@ def test_pinout_routes_absent_and_config_responses_exclude_old_selection(monkeyp
     monkeypatch.setitem(sys.modules, 'board', fake_board_module)
     monkeypatch.delitem(sys.modules, 'main', raising=False)
     main = importlib.import_module('main')
+    monkeypatch.setattr(main, 'git_metadata', lambda: {
+        'timestamp': '2026-01-02T03:04:05Z',
+        'gitCommit': 'a' * 40,
+        'gitDirty': False,
+    })
     client = TestClient(main.app)
 
     async def verify():
@@ -190,8 +196,11 @@ def test_pinout_routes_absent_and_config_responses_exclude_old_selection(monkeyp
             'freePsRam', 'psRamSize', 'usedPsRam', 'maxAllocPsRam',
         }
         assert info.json['build'] == {
-            'timestamp': None, 'environment': None, 'gitCommit': None, 'gitDirty': None,
+            'timestamp': '2026-01-02T03:04:05Z', 'environment': 'Raspberry Pi',
+            'gitCommit': 'a' * 40, 'gitDirty': False,
         }
+        main.board.pinout_config = {}
+        assert (await client.get('/api/info')).json['build']['environment'] is None
 
         for response in [
             await client.post('/api/config/write'),

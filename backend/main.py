@@ -9,6 +9,7 @@ import time
 from collections import deque
 from board_compat import asyncio, server_port, server_debug
 from board import Board
+from build_info import git_metadata
 from config import WiFi
 
 logger = logging.getLogger(__name__)
@@ -340,6 +341,9 @@ async def get_info(request):
     stat = os.statvfs('/')
     total_space = stat.f_blocks * stat.f_frsize
     free_space = stat.f_bfree * stat.f_frsize
+    build = await asyncio.to_thread(git_metadata)
+    hardware = getattr(board, 'pinout_config', {}).get('hardware')
+    build['environment'] = hardware if isinstance(hardware, str) and hardware else None
 
     return {
         'status': 'ok',
@@ -364,12 +368,7 @@ async def get_info(request):
             'chipCores': os.cpu_count() or 1,
             'cpuFreqMHz': None,
         },
-        'build': {
-            'timestamp': None,
-            'environment': None,
-            'gitCommit': None,
-            'gitDirty': None,
-        },
+        'build': build,
     }
 
 

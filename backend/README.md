@@ -66,3 +66,8 @@ Absent or unreadable power monitors and unsupported ambient readings are
 `null` or unavailable; battery charge estimation is not implemented. USB-PD,
 `/api/metrics` and `/api/logs` are ESP32-only. CPython history is in memory
 and bounded to 300 snapshots.
+
+System information reports the selected pinout's `hardware` and, when run
+from a Git checkout, the current commit's UTC time, commit ID and worktree
+state. These Git fields are unavailable if Git or the checkout is missing;
+the commit time is not a build or deployment timestamp.
