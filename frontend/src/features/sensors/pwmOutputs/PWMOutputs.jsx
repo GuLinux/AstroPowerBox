@@ -101,7 +101,11 @@ const PWMOutputsChart = ({type, showTemperature=true}) => {
 const PWMOutputMode = ({mode}) => <option value={mode}>{PWMOutputModes[mode]}</option>
 
 export const SetPWMOutputModal = ({pwmOutput: originalPWMOutput, show, onClose, index}) => {
-    const [pwmOutput, setPWMOutput] = useState({target_temperature: 25, dewpoint_offset: 5, ...originalPWMOutput, duty: originalPWMOutput.duty === 0 ? 1 : originalPWMOutput.duty});
+    const [pwmOutput, setPWMOutput] = useState({
+        target_temperature: 25, dewpoint_offset: 5, ...originalPWMOutput,
+        max_duty: originalPWMOutput.mode === 'off' && !(originalPWMOutput.max_duty > 0 && originalPWMOutput.max_duty <= 1)
+            ? 1 : originalPWMOutput.max_duty,
+    });
     const updatePWMOutput = (field, parser = value => value) => event => setPWMOutput({...pwmOutput, [field]: parser(event.target.value) })
     const dispatch = useDispatch()
     const onUpdateClicked = () => {
@@ -227,7 +231,7 @@ const PWMOutput = ({pwmOutput, index, hasTemperature}) => {
             </span>
             </td>
         { hasTemperature && <td><Number value={pwmOutput.temperature} unit='°C'/></td> }
-        <td className='text-end'><Button size='sm' onClick={showModal}>set</Button><SetPWMOutputModal pwmOutput={pwmOutput} onClose={hideModal} index={index} show={modalVisible} /></td>
+        <td className='text-end'><Button size='sm' onClick={showModal}>set</Button>{modalVisible && <SetPWMOutputModal pwmOutput={pwmOutput} onClose={hideModal} index={index} show />}</td>
     </tr>
 }
 

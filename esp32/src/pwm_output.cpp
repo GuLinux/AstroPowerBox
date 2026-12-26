@@ -28,7 +28,7 @@ struct APB::PWMOutput::Private {
     Type type;
     
     PWMOutput::Mode mode{PWMOutput::Mode::off};
-    float maxDuty;
+    float maxDuty = 1.0f;
     float minDuty = 0;
     std::optional<float> temperature;
     float targetTemperature;
