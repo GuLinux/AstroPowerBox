@@ -164,7 +164,10 @@ void APB::PWMOutput::toJson(JsonObject pwmOutputStatus) {
 }
 
 void APB::PWMOutput::toConfigJson(JsonObject pwmOutputConfig) {
-    if(d->pendingState.isNull()) {
+    if(!d->applyAtStartup) {
+        // Keep no settings for outputs that start with the defaults
+        pwmOutputConfig["apply_at_startup"] = false;
+    } else if(d->pendingState.isNull()) {
         toJson(pwmOutputConfig);
     } else {
         pwmOutputConfig.set(d->pendingState.as<JsonObject>());
