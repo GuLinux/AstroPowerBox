@@ -98,7 +98,7 @@ float lipoBatteryCharge(uint8_t cells, float voltage) {
     }};
     const RefPair *found = std::find_if(chargeMap.begin(), chargeMap.end(), [&singleCellVoltage](const RefPair &el){ return singleCellVoltage > el.second; });
     if(found == chargeMap.end()) {
-        return 100.0;
+        return 0.0;
     }
     return found->first;
 }
