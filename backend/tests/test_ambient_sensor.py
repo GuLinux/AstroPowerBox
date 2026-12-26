@@ -92,6 +92,38 @@ def test_sht4x_real_driver_reads_mocked_i2c(monkeypatch):
     assert set(buses[0].addresses) == {0x44}
 
 
+def test_sht31_real_driver_reads_mocked_i2c(monkeypatch):
+    from adafruit_sht31d import _crc
+
+    temperature, humidity = b'\x66\x66', b'\x80\x00'
+
+    class Bus:
+        def __init__(self, number):
+            pass
+
+        def try_lock(self):
+            return True
+
+        def unlock(self):
+            pass
+
+        def writeto(self, address, _data, **_kwargs):
+            assert address == 0x44
+
+        def readfrom_into(self, address, result, *, start=0, end=None):
+            data = temperature + bytes([_crc(temperature)]) + humidity + bytes([_crc(humidity)])
+            result[start:end] = data[:len(result[start:end])]
+
+        def deinit(self):
+            pass
+
+    monkeypatch.setitem(sys.modules, 'adafruit_extended_bus', types.SimpleNamespace(ExtendedI2C=Bus))
+    reading = AmbientSensor({**CONFIG, 'type': 'sht31'}).read()
+
+    assert reading['temperature'] == pytest.approx(25.0)
+    assert reading['humidity'] == pytest.approx(50.0, abs=0.01)
+
+
 def test_sht4x_failure_clears_reading_and_retries(sensor_hardware):
     sensor = AmbientSensor(CONFIG)
     assert sensor.read() is not None
@@ -118,7 +150,7 @@ def test_sht4x_zero_humidity_has_no_dewpoint(sensor_hardware):
 
 @pytest.mark.parametrize('updates', [
     {'type': 'other'}, {'i2c_bus': -1}, {'i2c_bus': True}, {'i2c_addr': 'bad'},
-    {'i2c_addr': 0x80},
+    {'i2c_addr': 0x80}, {'type': 'sht31', 'i2c_addr': 0x46},
 ])
 def test_invalid_ambient_sensor_configuration_is_rejected(updates):
     with pytest.raises(ValueError, match='ambient_sensor'):

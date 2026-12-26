@@ -35,8 +35,9 @@ voltage and current. Readings are unavailable on I²C errors or in simulation;
 battery charge estimation is not implemented. The INA219 and ADS1115 can use
 the same I²C bus at different addresses.
 
-`ambient_sensor` is optional. Configure the SHT4x bus and address for the
-installed hardware; the address shown is an example, not a verified HAT
+`ambient_sensor` is optional. Set `type` to `sht31` (SHT3x, address `0x44` or
+`0x45`) or `sht4x`, and configure the bus and address for the installed
+hardware; the address shown is an example, not a verified HAT
 address. It supplies ambient temperature, humidity and dewpoint; readings are
 unavailable on I²C errors, stale samples or in simulation.
 

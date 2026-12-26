@@ -63,9 +63,10 @@ and migration from separate files. Pinout selection is not exposed by the API.
 The Orange Pi example enables an INA219 on I²C bus 2 at `0x40`. Verify its
 configured shunt resistance against your HAT before trusting current or power.
 Absent or unreadable power monitors and ambient sensors are reported as
-`null` or unavailable; battery charge estimation is not implemented. Optional
-SHT4x configuration is described in the pinout guide; verify its I²C address
-before enabling it.
+`null` or unavailable; battery charge estimation is not implemented. The example
+also enables an SHT4x ambient sensor on bus 2 at `0x44`, needed for dewpoint
+mode. Set its `type` to `sht31` or `sht4x` to match your HAT, verify the
+address, or remove the `ambient_sensor` entry if there is no sensor.
 
 ## Platform capabilities and verification
 
@@ -73,7 +74,7 @@ before enabling it.
 | --- | --- | --- |
 | GPIO, fixed PWM, fan, heater feedback | Pinout-dependent | Pinout-dependent; simulation available |
 | Automatic heaters | Target-temperature and dewpoint modes | Requires a running control loop and valid heater readings; dewpoint also requires ambient readings. Duty is capped at the configured maximum. |
-| Ambient | SHT30/SHT4x when configured | Optional SHT4x; absent or failed readings are unavailable |
+| Ambient | SHT30/SHT4x when configured | Optional SHT31/SHT4x; absent or failed readings are unavailable |
 | Power | Firmware-supported monitor and charge estimation | Optional INA219; no charge estimation |
 | Wi-Fi | ESP32 Wi-Fi manager | NetworkManager or simulator |
 | History and status SSE | In-memory history and periodic status events | In-memory history, up to 300 one-second snapshots; status events every second and on pin changes |
@@ -85,10 +86,13 @@ one-second override in some configurations); CPython currently samples every
 second. CPython's status availability flags reflect current readings, while
 ESP32 reports device initialization. Automatic modes do not resume after
 sensor loss without user action or a subsequent restart with a saved profile.
+At startup, a saved automatic profile keeps the output off until the readings it
+needs are available.
 Software fail-off cannot protect against a stalled process or bus; independent
 hardware over-temperature and output protection is required.
 
-Automated tests use simulation or mocked hardware. The Orange Pi HAT's SHT4x
+Automated tests use simulation or mocked hardware. The Orange Pi HAT's ambient
+sensor model and
 address, INA219 shunt and physical sensor, power, GPIO, PWM and Wi-Fi behavior
 have not been verified. ESP32/CPython hardware journeys and SSE reconnection
 behavior also remain to be verified on devices.

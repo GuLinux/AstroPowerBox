@@ -191,6 +191,34 @@ def test_automatic_heater_switches_off_if_control_loop_stops(simulator_board, mo
         instance.set_automatic_pwm(pin_id, {'mode': 'target_temperature'})
 
 
+def test_target_temperature_startup_waits_for_heater_reading(simulator_board, monkeypatch):
+    instance, board_module, _ = simulator_board
+    instance._temperature_control_task = SimpleNamespace(done=lambda: False)
+    pin_id = 'heater_0'
+    temperature = next(pin for pin in instance.pin_status_snapshot()['pins'] if pin['id'] == pin_id)['temperature']
+    sensor = instance.heater_temperature_pins[pin_id]
+    instance.heater_temperature_pins[pin_id] = SimpleNamespace(value=None)
+    instance.config.pwm_output_startup = {pin_id: {
+        'mode': 'target_temperature', 'target_temperature': temperature + 2,
+        'min_duty': 0.0, 'max_duty': 0.8, 'ramp_offset': 0,
+    }}
+    instance.restore_pwm_outputs_at_startup()
+    polls = []
+
+    async def recover_after_first_poll(_delay):
+        polls.append(instance.output_pins[pin_id].duty)
+        if len(polls) == 2:
+            raise RuntimeError('stop test poll')
+        instance.heater_temperature_pins[pin_id] = sensor
+
+    monkeypatch.setattr(board_module.asyncio, 'sleep', recover_after_first_poll)
+    with pytest.raises(RuntimeError, match='stop test poll'):
+        asyncio.run(instance._Board__temperature_stream_loop())
+
+    assert polls == [0, pytest.approx(0.8)]
+    assert instance._pending_startup_profiles == {}
+
+
 def test_dewpoint_startup_waits_for_ambient_then_stops_when_stale(simulator_board, monkeypatch):
     instance, board_module, _ = simulator_board
     instance._temperature_control_task = SimpleNamespace(done=lambda: False)
@@ -200,9 +228,11 @@ def test_dewpoint_startup_waits_for_ambient_then_stops_when_stale(simulator_boar
         'mode': 'dewpoint', 'dewpoint_offset': 2.0,
         'min_duty': 0.0, 'max_duty': 0.8, 'ramp_offset': 4,
     }
+    readings = [None, {'dewpoint': temperature}]
+
     class Sensor:
         def read(self):
-            return {'dewpoint': temperature}
+            return readings.pop(0)
 
     instance.ambient_sensor = Sensor()
     instance.config.pwm_output_startup = {pin_id: profile}
@@ -210,10 +240,14 @@ def test_dewpoint_startup_waits_for_ambient_then_stops_when_stale(simulator_boar
     assert instance.output_pins[pin_id].duty == 0
     assert pin_id in instance._pending_startup_profiles
 
-    async def stop_after_first_poll(_delay):
+    async def stop_after_recovery(_delay):
+        if readings:
+            assert instance.output_pins[pin_id].duty == 0
+            assert pin_id in instance._pending_startup_profiles
+            return
         raise RuntimeError('stop test poll')
 
-    monkeypatch.setattr(board_module.asyncio, 'sleep', stop_after_first_poll)
+    monkeypatch.setattr(board_module.asyncio, 'sleep', stop_after_recovery)
     with pytest.raises(RuntimeError, match='stop test poll'):
         asyncio.run(instance._Board__ambient_stream_loop())
 

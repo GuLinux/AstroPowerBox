@@ -160,13 +160,11 @@ class Board:
             mode = str(profile.get('mode', 'fixed')) if isinstance(profile, dict) else 'fixed'
             if mode in ('target_temperature', 'dewpoint'):
                 output_pin.duty = 0.0
-                if mode == 'dewpoint' and getattr(self, 'ambient_sensor', None) is not None:
-                    self._pending_startup_profiles[pin_id] = profile
+                if not self.has_temperature_sensor(pin_id) or (
+                        mode == 'dewpoint' and getattr(self, 'ambient_sensor', None) is None):
+                    logger.warning("Not restoring PWM mode for '%s': required sensor not configured", pin_id)
                 else:
-                    try:
-                        self.set_automatic_pwm(pin_id, profile)
-                    except ValueError as error:
-                        logger.warning("Not restoring PWM mode for '%s': %s", pin_id, error)
+                    self._pending_startup_profiles[pin_id] = profile
                 continue
             if mode != 'fixed':
                 output_pin.duty = 0.0
@@ -179,6 +177,16 @@ class Board:
                 elif 'duty' in profile:
                     duty_value = float(profile.get('duty', 0.0))
             output_pin.duty = max(0.0, min(1.0, duty_value))
+
+        self._restore_pending_pwm()
+
+    def _restore_pending_pwm(self):
+        # A successful restore removes the profile from the pending set
+        for pin_id, profile in list(getattr(self, '_pending_startup_profiles', {}).items()):
+            try:
+                self.set_automatic_pwm(pin_id, profile)
+            except ValueError as error:
+                logger.debug("Waiting to restore PWM mode for '%s': %s", pin_id, error)
 
     def set_pwm_output_startup(self, pin_id: str, profile: dict | None, apply_at_startup: bool) -> None:
         startup = dict(self.config.pwm_output_startup)
@@ -489,6 +497,7 @@ class Board:
             while True:
                 changed = self.__refresh_heater_temperatures()
                 self.regulate_automatic_pwm(refresh=False)
+                self._restore_pending_pwm()
                 if changed and len(self._pin_update_listeners) > 0:
                     event = self.__build_pin_event_snapshot()
                     for callback in self._pin_update_listeners:
@@ -507,13 +516,7 @@ class Board:
         while True:
             self.ambient_reading = await asyncio.to_thread(self.ambient_sensor.read)
             self._ambient_updated_at = time.monotonic()
-            pending = self._pending_startup_profiles
-            self._pending_startup_profiles = {}
-            for pin_id, profile in pending.items():
-                try:
-                    self.set_automatic_pwm(pin_id, profile)
-                except ValueError as error:
-                    logger.warning("Not restoring PWM mode for '%s': %s", pin_id, error)
+            self._restore_pending_pwm()
             await asyncio.sleep(5)
 
     def get_ambient_reading(self):
