@@ -134,3 +134,32 @@ def test_list_connections_filters_by_prefix(monkeypatch):
     monkeypatch.setattr(manager, '_run_nmcli_fields', fields)
 
     assert asyncio.run(manager.list_connections('apb-')) == ['apb-ap', 'apb-office']
+
+
+def test_failed_nmcli_command_never_exposes_passwords(monkeypatch, caplog):
+    class Process:
+        returncode = 1
+
+        async def communicate(self):
+            return b'', b"invalid value 'hunter2-secret'"
+
+    async def create_process(*_args, **_kwargs):
+        return Process()
+
+    monkeypatch.setattr(asyncio, 'create_subprocess_exec', create_process)
+
+    assert asyncio.run(NetworkManager().add_or_update_connection('apb-Home', 'Home', 'hunter2-secret')) is False
+
+    assert 'Failed to add/update connection apb-Home' in caplog.text
+    assert 'hunter2-secret' not in caplog.text
+
+
+def test_scan_ssids_unescapes_names_and_skips_hidden_networks(monkeypatch):
+    manager = NetworkManager()
+
+    async def run_nmcli(*_args):
+        return 'Home\n\nLab\\:5G\nHome\n'
+
+    monkeypatch.setattr(manager, '_run_nmcli', run_nmcli)
+
+    assert asyncio.run(manager.scan_ssids('wlan0')) == {'Home', 'Lab:5G'}

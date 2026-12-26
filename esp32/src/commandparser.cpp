@@ -48,11 +48,13 @@ JsonResponse APB::CommandParser::setPWMOutputs(Validation &validation) {
     }
 
     PWMOutput &pwmOutput = PWMOutputs::Instance[json["index"]];
+    const bool wasAppliedAtStartup = pwmOutput.applyAtStartup();
     const char *errorMessage =  pwmOutput.setState(json);
     if(errorMessage) {
         return JsonResponse::error(JsonResponse::InternalError, errorMessage);
     }
-    if(pwmOutput.applyAtStartup()) {
+    // Also save when the flag has just been cleared, or the old profile would return on reboot
+    if(wasAppliedAtStartup || pwmOutput.applyAtStartup()) {
         PWMOutputs::saveConfig();
     }
     return getPWMOutputs();

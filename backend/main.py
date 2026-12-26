@@ -4,24 +4,32 @@ import logging
 import math
 import os
 import platform
+import socket
 import sys
 import time
 from collections import deque
 from board_compat import asyncio, server_port, server_debug
 from board import Board
+from boards.cpython.power_monitor import estimate_charge
 from build_info import git_metadata
+from button_actions import ButtonActions
 from config import WiFi
+from log_buffer import backlog_handler
+from metrics import CONTENT_TYPE as METRICS_CONTENT_TYPE, format_metrics
 from system_info import cpu_max_frequency_mhz
 
 logger = logging.getLogger(__name__)
 
+logging.basicConfig(level=logging.DEBUG if server_debug else logging.INFO)
+logging.getLogger().addHandler(backlog_handler)
+
 app = Microdot()
-if server_debug:
-    logging.basicConfig(level=logging.DEBUG)
 board = Board()
 _started_at = time.monotonic()
 _WIFI_STATION_SLOTS = 5
 _HISTORY_MAX_ENTRIES = 300
+_HISTORY_INTERVAL_S = 10
+_WIFI_RECOVERY_INTERVAL_S = 30
 _history_entries = deque(maxlen=_HISTORY_MAX_ENTRIES)
 
 
@@ -58,7 +66,11 @@ def _status_event_payload() -> dict:
 
 def _power_reading():
     monitor = getattr(board, 'power_monitor', None)
-    return monitor.read() if monitor is not None else None
+    reading = monitor.read() if monitor is not None else None
+    if reading is None:
+        return None
+    source = getattr(board.config, 'power_source_type', 'AC')
+    return {**reading, 'charge': estimate_charge(source, reading['busVoltage'])}
 
 
 def _ambient_reading():
@@ -544,6 +556,20 @@ async def get_power(request):
     return _api_error('internal_error', 'Power reading not available', 500)
 
 
+@app.route('/api/metrics')
+async def get_metrics(request):
+    body = format_metrics(socket.gethostname(), _status_event_payload(), time.monotonic() - _started_at)
+    return body, 200, {'Content-Type': METRICS_CONTENT_TYPE}
+
+
+@app.route('/api/logs')
+async def get_logs(request):
+    return backlog_handler.backlog(), 200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-cache',
+    }
+
+
 @app.route('/api/events')
 @with_sse
 async def events(request, sse):
@@ -558,15 +584,57 @@ async def events(request, sse):
 
 async def main():
     await board.start()
+    _setup_buttons()
     await board.wifi_manager.connect_stations()
     asyncio.create_task(_publish_status_events())
+    asyncio.create_task(_recover_wifi_periodically())
     await app.start_server(port=server_port, debug=server_debug)
 
 
+def _setup_buttons():
+    # Like the firmware, only the first button triggers actions
+    first_button = next(iter(board.button_pins), None)
+    if first_button is None:
+        return
+    actions = ButtonActions(asyncio.get_running_loop(), _reconnect_from_button, _restart_from_button)
+
+    def on_button(pin_id, pressed):
+        if pin_id == first_button:
+            actions.handle(pressed)
+
+    board.on_button(on_button)
+
+
+async def _reconnect_from_button():
+    logger.info('Button double clicked, reconnecting WiFi')
+    try:
+        await board.wifi_manager.connect_stations()
+    except Exception:
+        logger.exception('Failed to reconnect WiFi')
+
+
+async def _restart_from_button():
+    logger.info('Button long press, restarting')
+    await asyncio.sleep(2)
+    await _restart_process()
+
+
+async def _recover_wifi_periodically():
+    while True:
+        await asyncio.sleep(_WIFI_RECOVERY_INTERVAL_S)
+        try:
+            await board.wifi_manager.recover()
+        except Exception:
+            logger.exception('WiFi recovery failed')
+
+
 async def _publish_status_events():
+    next_history_at = 0.0
     while True:
         status = _status_event_payload()
-        _record_history_entry(status)
+        if time.monotonic() >= next_history_at:
+            _record_history_entry(status)
+            next_history_at = time.monotonic() + _HISTORY_INTERVAL_S
         sse_broadcaster.publish('status', status)
         await asyncio.sleep(1)
 

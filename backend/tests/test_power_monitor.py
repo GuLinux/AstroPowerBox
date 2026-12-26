@@ -6,7 +6,7 @@ import types
 import pytest
 from microdot.test_client import TestClient
 
-from boards.cpython.power_monitor import PowerMonitor
+from boards.cpython.power_monitor import PowerMonitor, estimate_charge
 
 
 CONFIG = {'type': 'ina219', 'i2c_bus': 2, 'i2c_addr': '0x40', 'shunt_ohms': 0.04}
@@ -155,11 +155,47 @@ def test_invalid_monitor_configuration_is_rejected(updates):
         PowerMonitor({**CONFIG, **updates})
 
 
+@pytest.mark.parametrize(('source', 'voltage', 'charge'), [
+    ('AC', 5.0, 100.0),
+    ('lipo_3c', 12.9, 95.0),
+    ('lipo_3c', 11.55, 50.0),
+    ('lipo_3c', 9.0, 0.0),
+])
+def test_charge_estimation(source, voltage, charge):
+    assert estimate_charge(source, voltage) == pytest.approx(charge)
+
+
+def test_history_is_sampled_less_often_than_status_events(monkeypatch):
+    fake_board_module = types.ModuleType('board')
+    fake_board_module.Board = lambda: types.SimpleNamespace(on_pin_update=lambda _callback: None)
+    monkeypatch.setitem(sys.modules, 'board', fake_board_module)
+    monkeypatch.delitem(sys.modules, 'main', raising=False)
+    main = importlib.import_module('main')
+    clock = types.SimpleNamespace(now=100.0)
+    published, recorded = [], []
+
+    async def sleep(seconds):
+        clock.now += seconds
+        if len(published) == 25:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(main, 'time', types.SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(main, 'asyncio', types.SimpleNamespace(sleep=sleep))
+    monkeypatch.setattr(main, '_status_event_payload', lambda: {})
+    monkeypatch.setattr(main, '_record_history_entry', lambda _status: recorded.append(clock.now))
+    monkeypatch.setattr(main.sse_broadcaster, 'publish', lambda *args: published.append(args))
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(main._publish_status_events())
+
+    assert recorded == [100.0, 110.0, 120.0]
+
+
 def test_power_endpoint_status_events_and_history(monkeypatch, sensor_hardware):
     class FakeBoard:
         def __init__(self):
             self.power_monitor = PowerMonitor(CONFIG)
-            self.config = types.SimpleNamespace(pd_voltage=0)
+            self.config = types.SimpleNamespace(pd_voltage=0, power_source_type='lipo_3c')
 
         def on_pin_update(self, callback):
             self.callback = callback
@@ -178,6 +214,8 @@ def test_power_endpoint_status_events_and_history(monkeypatch, sensor_hardware):
         response = await client.get('/api/power')
         assert response.status_code == 200
         assert response.json['current'] == 2.0
+        assert response.json['charge'] == estimate_charge('lipo_3c', 12.0)
+        assert main.board.power_monitor.read()['charge'] is None  # cached reading is not mutated
         assert (await client.get('/api/status')).json['has_power_monitor'] is True
         queue = main.sse_broadcaster.subscribe()
         main.board.callback({})

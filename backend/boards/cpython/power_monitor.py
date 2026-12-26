@@ -5,6 +5,20 @@ import time
 
 logger = logging.getLogger(__name__)
 
+# (charge %, per-cell voltage) pairs, same table as the ESP32 firmware
+_LIPO_CHARGE_MAP = (
+    (95, 4.15), (90, 4.11), (85, 4.08), (80, 4.02), (75, 3.98), (70, 3.95), (65, 3.91),
+    (60, 3.87), (55, 3.85), (50, 3.84), (45, 3.82), (40, 3.80), (35, 3.79), (30, 3.77),
+    (25, 3.75), (20, 3.73), (15, 3.71), (10, 3.69), (5, 3.61), (0, 3.27),
+)
+
+
+def estimate_charge(power_source_type: str, bus_voltage: float) -> float:
+    if power_source_type != 'lipo_3c':
+        return 100.0
+    cell_voltage = bus_voltage / 3
+    return float(next((charge for charge, voltage in _LIPO_CHARGE_MAP if cell_voltage > voltage), 0))
+
 
 class PowerMonitor:
     def __init__(self, config):

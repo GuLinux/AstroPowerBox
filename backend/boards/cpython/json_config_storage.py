@@ -1,6 +1,9 @@
 import json
+import logging
 import os
 from protocols.config_storage import ConfigStorage
+
+logger = logging.getLogger(__name__)
 
 class JsonConfigStorage(ConfigStorage):
     CONFIG_FILE_PATH = os.environ.get('CONFIG_FILE', 'config_files/config.json')
@@ -46,7 +49,7 @@ class JsonConfigStorage(ConfigStorage):
             try:
                 return json.load(f)
             except json.JSONDecodeError:
-                print('Failed to decode JSON config file, using empty config')
+                logger.warning('Failed to decode JSON config file, using empty config')
                 return {}
 
     def __save_json_config(self, config: dict):

@@ -36,6 +36,8 @@ struct APB::PWMOutput::Private {
     float rampOffset = 0;
 
     bool applyAtStartup = false;
+    // Startup profile waiting for its sensor readings
+    JsonDocument pendingState;
 
     Task loopTask;
     char log_scope[20];
@@ -44,6 +46,7 @@ struct APB::PWMOutput::Private {
     
     void privateSetup();
     void loop();
+    void applyPendingState();
     void readTemperature();
     void writePinDuty(float pwm);
     float getDuty() const;
@@ -136,7 +139,9 @@ void APB::PWMOutput::loadFromJson() {
             d->readTemperature();
             const char *error = setState(pwmOutputs[d->index].as<JsonObject>());
             if(error) {
-                Log.errorln("%s Error setting pwm output state from configuration: %s", d->log_scope, error);
+                Log.errorln("%s Error setting pwm output state from configuration, will retry: %s", d->log_scope, error);
+                d->applyAtStartup = true;
+                d->pendingState.set(pwmOutputs[d->index]);
             }
         }
     }
@@ -156,6 +161,14 @@ void APB::PWMOutput::toJson(JsonObject pwmOutputStatus) {
     optional::if_present(temperature(), [&](float v){ pwmOutputStatus["temperature"] = v; });
     optional::if_present(targetTemperature(), [&](float v){ pwmOutputStatus["target_temperature"] = v; });
     optional::if_present(dewpointOffset(), [&](float v){ pwmOutputStatus["dewpoint_offset"] = v; });
+}
+
+void APB::PWMOutput::toConfigJson(JsonObject pwmOutputConfig) {
+    if(d->pendingState.isNull()) {
+        toJson(pwmOutputConfig);
+    } else {
+        pwmOutputConfig.set(d->pendingState.as<JsonObject>());
+    }
 }
 
 std::forward_list<String> APB::PWMOutput::validModes()
@@ -206,6 +219,17 @@ void APB::PWMOutput::setMaxDuty(float duty) {
 }
 
 const char *APB::PWMOutput::setState(JsonObject json) {
+    const bool previousApplyAtStartup = d->applyAtStartup;
+    const char *error = applyState(json);
+    if(error) {
+        d->applyAtStartup = previousApplyAtStartup;
+    } else {
+        d->pendingState.clear();
+    }
+    return error;
+}
+
+const char *APB::PWMOutput::applyState(JsonObject json) {
     PWMOutput::Mode mode = PWMOutput::modeFromString(json["mode"]);
     d->applyAtStartup = json["apply_at_startup"].as<bool>();
     if(mode == PWMOutput::Mode::off) {
@@ -328,6 +352,10 @@ void APB::PWMOutput::Private::loop()
         }
     }
 
+    if(!pendingState.isNull()) {
+        applyPendingState();
+    }
+
     if(mode == PWMOutput::Mode::fixed) {
         writePinDuty(maxDuty);
         return;
@@ -376,6 +404,20 @@ void APB::PWMOutput::Private::loop()
     } else {
         Log.infoln("%s - temperature `%F` reached target temperature `%F`, setting PWM to 0", log_scope, currentTemperature, dynamicTargetTemperature);
         writePinDuty(0);
+    }
+}
+
+void APB::PWMOutput::Private::applyPendingState()
+{
+    const bool needsAmbient = PWMOutput::modeFromString(pendingState["mode"]) == PWMOutput::Mode::dewpoint;
+    if(!temperature || (needsAmbient && !Ambient::Instance.reading())) {
+        return;
+    }
+    // setState() calls loop() again, so the pending state must be cleared first
+    JsonDocument state = pendingState;
+    pendingState.clear();
+    if(q->setState(state.as<JsonObject>())) {
+        pendingState = state;
     }
 }
 
@@ -448,7 +490,10 @@ void APB::PWMOutputs::saveConfig() {
         return;
     }
     JsonDocument doc;
-    toJson(doc.to<JsonArray>());
+    JsonArray pwmOutputs = doc.to<JsonArray>();
+    for(auto &pwmOutput: PWMOutputs::Instance) {
+        pwmOutput.toConfigJson(pwmOutputs[pwmOutput.index()].to<JsonObject>());
+    }
     serializeJson(doc, file);
     file.close();
     Log.infoln("[PWMOutputs] PWMOutputs configuration saved");

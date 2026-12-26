@@ -21,6 +21,9 @@ class WiFiManager(Protocol):
     async def start_ap(self):
         raise NotImplementedError()
 
+    async def recover(self):
+        """Periodic connection check; nothing to do unless an adapter supports it."""
+
     @property
     def on_station_connected(self) -> Callable[[str], None]:
         return self._on_station_connected

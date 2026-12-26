@@ -1,6 +1,8 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from boards.cpython.net.networkmanager import NetworkManager
 from boards.cpython.wifi_manager import WiFiManager
 from wifi import WiFi
@@ -16,7 +18,9 @@ class _NetworkManager:
         active_connections=None,
         device_state=NetworkManager.DeviceState.ACTIVATED,
         ip_details=('192.168.1.5', '192.168.1.1'),
+        visible_ssids=(),
     ):
+        self.visible_ssids = set(visible_ssids)
         self.device = device
         self.apply_result = apply_result
         self.connect_result = connect_result
@@ -49,6 +53,10 @@ class _NetworkManager:
     async def apply_wifi_config(self, device, ap, stations, prefix):
         self.calls.append(('apply_wifi_config', device, ap, stations, prefix))
         return self.apply_result
+
+    async def scan_ssids(self, device):
+        self.calls.append(('scan_ssids', device))
+        return self.visible_ssids
 
     async def connect_device(self, device):
         self.calls.append(('connect_device', device))
@@ -160,3 +168,63 @@ def test_connect_stations_ignores_empty_station_slots():
 
     configured_stations = next(call[3] for call in network_manager.calls if call[0] == 'apply_wifi_config')
     assert [station.ssid for station in configured_stations] == ['Home']
+
+
+def _connect_attempts(network_manager):
+    return sum(call[0] == 'connect_device' for call in network_manager.calls)
+
+
+@pytest.mark.parametrize(('options', 'attempts'), [
+    ({'device_state': NetworkManager.DeviceState.DISCONNECTED}, 1),
+    ({'device_state': NetworkManager.DeviceState.FAILED}, 1),
+    ({'device_state': NetworkManager.DeviceState.CONFIG}, 0),
+    ({'active_connection': 'apb-Home'}, 0),
+    ({'active_connection': 'someone-elses-connection'}, 0),
+    ({'active_connection': 'apb-ap', 'visible_ssids': ['Neighbour']}, 0),
+    ({'active_connection': 'apb-ap', 'visible_ssids': ['Home']}, 1),
+])
+def test_recover_only_reconnects_when_it_is_safe_to(options, attempts):
+    manager, _ = _new_manager()
+    manager.network_manager = _NetworkManager(**options)
+
+    asyncio.run(manager.recover())
+
+    assert _connect_attempts(manager.network_manager) == attempts
+
+
+def test_recover_backs_off_after_failing_to_leave_ap_mode():
+    manager, _ = _new_manager()
+    manager.network_manager = _NetworkManager(
+        active_connection='apb-ap', visible_ssids=['Home'], connect_result=False,
+    )
+
+    async def start_ap():
+        pass
+
+    manager.start_ap = start_ap
+
+    async def recover(times):
+        for _ in range(times):
+            await manager.recover()
+        return _connect_attempts(manager.network_manager)
+
+    assert asyncio.run(recover(2)) == 1  # first attempt, then one skipped pass
+    assert asyncio.run(recover(3)) == 2  # second attempt, followed by a longer pause
+    assert asyncio.run(recover(100)) <= 2 + 100 // 10 + 1
+    before = _connect_attempts(manager.network_manager)
+    asyncio.run(manager.connect_stations())  # an explicit reconnect is never delayed
+    assert _connect_attempts(manager.network_manager) == before + 1
+    assert asyncio.run(recover(1)) == before + 2
+
+
+def test_recover_does_not_overlap_an_explicit_reconnect():
+    manager, _ = _new_manager()
+    manager.network_manager = _NetworkManager(device_state=NetworkManager.DeviceState.DISCONNECTED)
+
+    async def scenario():
+        async with manager._lock:
+            await manager.recover()
+
+    asyncio.run(scenario())
+
+    assert manager.network_manager.calls == []

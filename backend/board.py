@@ -63,6 +63,7 @@ class Board:
         self._pending_startup_profiles = {}
         self._temperature_control_task = None
         self.button_pins = {}
+        self._button_listeners = []
         self.fan_pin_id = None
         self.heater_temperature_pin_names = {}
         self.heater_temperature_pins = {}
@@ -72,7 +73,7 @@ class Board:
         self.pinout_config_file = pinout_config_path
         try:
             with open(self.pinout_config_file, 'r') as pinout_config_file:
-                print(f'Loading pinout file: {self.pinout_config_file}')
+                logger.info('Loading pinout file: %s', self.pinout_config_file)
                 self.pinout_config = json.load(pinout_config_file)
         except (OSError, ValueError, UnicodeError) as error:
             raise RuntimeError(f"Cannot load pinout configuration '{self.pinout_config_file}': {error}") from error
@@ -566,8 +567,16 @@ class Board:
         self.__publish_pin_state(pin_id, role, 'digital', output_pin.on)
 
     def __register_button_pin(self, pin_id: str, button_pin):
-        button_pin.on_level_changed(lambda pressed, ref=pin_id: self.__publish_pin_state(ref, 'button', 'button', pressed))
+        def changed(pressed, ref=pin_id):
+            self.__publish_pin_state(ref, 'button', 'button', pressed)
+            for listener in self._button_listeners:
+                listener(ref, pressed)
+
+        button_pin.on_level_changed(changed)
         self.__publish_pin_state(pin_id, 'button', 'button', button_pin.value)
+
+    def on_button(self, callback: Callable[[str, bool], None]) -> None:
+        self._button_listeners.append(callback)
 
     def __publish_pin_state(self, pin_id: str, role: str, kind: str, value):
         pin_state: dict[str, object] = {

@@ -63,10 +63,42 @@ and migration from separate files. Pinout selection is not exposed by the API.
 The Orange Pi example enables an INA219 on I²C bus 2 at `0x40`. Verify its
 configured shunt resistance against your HAT before trusting current or power.
 Absent or unreadable power monitors and ambient sensors are reported as
-`null` or unavailable; battery charge estimation is not implemented. The example
+`null` or unavailable. Battery charge for the `lipo_3c` power source is
+estimated from the bus voltage with the firmware's table. The example
 also enables an SHT4x ambient sensor on bus 2 at `0x44`, needed for dewpoint
 mode. Set its `type` to `sht31` or `sht4x` to match your HAT, verify the
 address, or remove the `ambient_sensor` entry if there is no sensor.
+
+## Start on boot
+
+With the virtualenv and frontend in place, from the repository root:
+
+```bash
+sudo ./scripts/install-systemd-service --user "$USER" \
+    --pinout backend/config_files/gpio_pinout_opi5_ultra.json
+sudo systemctl start astropowerbox
+```
+
+`--port` (default 80) and `--python` (default `.venv/bin/python`) are optional;
+`--print` previews the unit without installing it. The service user needs:
+
+- GPIO access (see above) and I²C access, typically
+  `sudo usermod -aG gpio,i2c "$USER"`.
+- Passwordless `sudo nmcli` for Wi-Fi, for example with `sudo visudo -f
+  /etc/sudoers.d/astropowerbox` (check the path with `command -v nmcli`):
+  `youruser ALL=(root) NOPASSWD: /usr/bin/nmcli`. This allows that user to
+  change any network setting.
+
+Read the service logs with `journalctl -u astropowerbox`.
+
+## Buttons and Wi-Fi recovery
+
+As on ESP32, the first configured button reconnects Wi-Fi on a double click
+and restarts the backend on a long press. Every 30 seconds the backend
+reconnects a disconnected adapter. In AP mode it scans for configured networks
+and only drops the AP when one is visible, backing off after failures. Hidden
+networks are not recovered from AP mode, and scanning while running an AP
+depends on the adapter.
 
 ## Platform capabilities and verification
 
@@ -75,15 +107,15 @@ address, or remove the `ambient_sensor` entry if there is no sensor.
 | GPIO, fixed PWM, fan, heater feedback | Pinout-dependent | Pinout-dependent; simulation available |
 | Automatic heaters | Target-temperature and dewpoint modes | Requires a running control loop and valid heater readings; dewpoint also requires ambient readings. Duty is capped at the configured maximum. |
 | Ambient | SHT30/SHT4x when configured | Optional SHT31/SHT4x; absent or failed readings are unavailable |
-| Power | Firmware-supported monitor and charge estimation | Optional INA219; no charge estimation |
-| Wi-Fi | ESP32 Wi-Fi manager | NetworkManager or simulator |
-| History and status SSE | In-memory history and periodic status events | In-memory history, up to 300 one-second snapshots; status events every second and on pin changes |
-| USB-PD, `/api/metrics`, `/api/logs` | Firmware-specific | Not implemented |
+| Power | Firmware-supported monitor and charge estimation | Optional INA219 and the same charge estimation |
+| Wi-Fi | ESP32 Wi-Fi manager with recovery | NetworkManager with recovery, or simulator |
+| History and status SSE | In-memory history and periodic status events | In-memory history, up to 300 samples every 10 seconds; status events every second and on pin changes |
+| `/api/metrics`, `/api/logs` | Available | Available; no ESP32 heap metrics |
+| USB-PD | Firmware-specific | Not implemented |
 | Pinout selection | Compile-time | Local `PINOUT_CONFIG_PATH`; no API |
 
 ESP32 history sampling is build-dependent (normally 10 seconds, with a
-one-second override in some configurations); CPython currently samples every
-second. CPython's status availability flags reflect current readings, while
+one-second override in some configurations). CPython's status availability flags reflect current readings, while
 ESP32 reports device initialization. Automatic modes do not resume after
 sensor loss without user action or a subsequent restart with a saved profile.
 At startup, a saved automatic profile keeps the output off until the readings it

@@ -68,9 +68,10 @@ request; never flash a device or overwrite device data without confirmation.
 - The frontend-facing pin state shape and `status` SSE event are API
   contracts. Report unsupported host hardware honestly; do not fabricate
   sensor or power readings.
-- CPython history is in-memory and bounded; unsupported sensor/power readings
-  remain `null`. ESP32-only `/api/metrics` and `/api/logs` are currently not
-  implemented in CPython.
+- CPython history is in-memory and bounded (300 samples, one every 10 s);
+  unsupported sensor/power readings remain `null`. `/api/metrics` uses the
+  firmware metric names. `/api/logs` serves the latest 20 log records: log
+  through `logging`, not `print`, and never include Wi-Fi passwords.
 - CPython automatic heater modes require a running control loop and valid
   heater readings; dewpoint also requires a fresh ambient reading. Sensor loss
   switches the automatic output off without deleting its startup profile.

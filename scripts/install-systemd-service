@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    echo "Usage: sudo $0 --user USER [--pinout FILE] [--port PORT] [--python PATH] [--print]"
+    echo "Install and enable astropowerbox.service. --print only shows the unit."
+}
+
+fail() {
+    echo "$1" >&2
+    exit "${2:-1}"
+}
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+user=
+pinout="$root/backend/config_files/pinout.json"
+port=80
+python="$root/.venv/bin/python"
+print_only=
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --help|-h) usage; exit 0 ;;
+        --print) print_only=1; shift; continue ;;
+        --user|--pinout|--port|--python)
+            [[ $# -ge 2 ]] || { usage >&2; exit 2; }
+            declare "${1#--}=$2"
+            shift 2
+            ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+
+[[ $user =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*$ ]] || fail "A valid --user is required." 2
+[[ $port =~ ^[0-9]{1,5}$ ]] && ((10#$port >= 1 && 10#$port <= 65535)) || fail "Invalid port: $port" 2
+[[ -f $pinout ]] || fail "Pinout file not found: $pinout"
+pinout="$(realpath "$pinout")"
+[[ $python == /* ]] || python="$PWD/$python"
+[[ -x $python ]] || fail "Python not found: $python (create a virtualenv or pass --python)"
+# These characters have special meanings in unit files
+for path in "$root" "$pinout" "$python"; do
+    [[ $path != *[[:space:]\"\'\\%$]* ]] || fail "Unsupported character in path: $path"
+done
+
+unit="[Unit]
+Description=AstroPowerBox backend
+Wants=NetworkManager.service
+After=NetworkManager.service
+
+[Service]
+User=$user
+WorkingDirectory=$root/backend
+Environment=PINOUT_CONFIG_PATH=$pinout
+Environment=PORT=$port
+Environment=PYTHONUNBUFFERED=1
+ExecStart=$python main.py
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target"
+
+if [[ -n $print_only ]]; then
+    echo "$unit"
+    exit 0
+fi
+
+[[ $(id -u) == 0 ]] || fail "Run this script as root (for example, with sudo)."
+getent passwd "$user" >/dev/null || fail "User '$user' does not exist."
+
+temporary=$(mktemp)
+trap 'rm -f "$temporary"' EXIT
+echo "$unit" > "$temporary"
+install -m 0644 "$temporary" /etc/systemd/system/astropowerbox.service
+systemctl daemon-reload
+systemctl enable astropowerbox.service
+echo "Enabled astropowerbox.service; it starts on the next boot."
+echo "Check GPIO, I2C and nmcli permissions (backend/README.md), then:"
+echo "  sudo systemctl start astropowerbox.service"

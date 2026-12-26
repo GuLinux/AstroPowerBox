@@ -236,8 +236,15 @@ def test_pinout_routes_absent_and_config_responses_exclude_old_selection(monkeyp
 
         assert (await client.get('/api/ambient')).status_code == 500
         assert (await client.get('/api/power')).status_code == 500
-        assert (await client.get('/api/metrics')).status_code == 404
-        assert (await client.get('/api/logs')).status_code == 404
+        metrics = await client.get('/api/metrics')
+        assert metrics.status_code == 200
+        assert metrics.headers['Content-Type'].startswith('text/plain')
+        assert 'uptime {source=' in metrics.text
+
+        main.logger.warning('visible in the log endpoint')
+        logs = await client.get('/api/logs')
+        assert logs.status_code == 200
+        assert 'visible in the log endpoint' in logs.text
 
     asyncio.run(verify())
     saved = json.loads(config_path.read_text())

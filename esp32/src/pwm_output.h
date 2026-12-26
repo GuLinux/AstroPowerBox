@@ -32,6 +32,7 @@ public:
     void setup(uint8_t index, Scheduler &scheduler);
 
     void toJson(JsonObject pwmOutputStatus);
+    void toConfigJson(JsonObject pwmOutputConfig);
     
     float maxDuty() const;
     float duty() const;
@@ -57,6 +58,7 @@ private:
     bool setDewpoint(float offset, float maxDuty=1, float minDuty=0, float rampOffset=0);
     void setMaxDuty(float duty);
     void loadFromJson();
+    const char *applyState(JsonObject jsonObject);
 
 
     struct Private;
