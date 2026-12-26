@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from boards.cpython.net.networkmanager import NetworkManager
 
 
@@ -163,3 +165,20 @@ def test_scan_ssids_unescapes_names_and_skips_hidden_networks(monkeypatch):
     monkeypatch.setattr(manager, '_run_nmcli', run_nmcli)
 
     assert asyncio.run(manager.scan_ssids('wlan0')) == {'Home', 'Lab:5G'}
+
+
+@pytest.mark.parametrize(('output', 'expected'), [
+    ('192.168.1.5/24\n192.168.1.1\n', ('192.168.1.5', '192.168.1.1')),
+    ('10.42.0.1/24\n\n', ('10.42.0.1', 'N/A')),
+    ('192.168.1.5/24 | 10.0.0.2/8\n192.168.1.1\n', ('192.168.1.5', '192.168.1.1')),
+    ('', ('N/A', 'N/A')),
+])
+def test_ipv4_details_reads_one_line_per_field(monkeypatch, output, expected):
+    manager = NetworkManager()
+
+    async def run_nmcli(*_args):
+        return output
+
+    monkeypatch.setattr(manager, '_run_nmcli', run_nmcli)
+
+    assert asyncio.run(manager.get_ipv4_details('wlan0')) == expected
