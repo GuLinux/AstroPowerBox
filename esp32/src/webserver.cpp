@@ -123,6 +123,7 @@ void APB::WebServer::onGetStatus(AsyncWebServerRequest *request) {
     response.root()["has_power_monitor"] = PowerMonitor::Instance.status().initialised;
     response.root()["has_ambient_sensor"] = Ambient::Instance.isInitialised();
     response.root()["has_serial"] = static_cast<bool>(Serial);
+    response.root()["has_ota"] = true;
     response.root()["pdVoltageRequested"] = PDProtocol::getVoltage();
 }
 
