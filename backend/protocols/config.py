@@ -74,6 +74,10 @@ class Config(Protocol):
     def pwm_output_startup(self, pwm_output_startup: dict[str, dict]) -> None:
         raise NotImplementedError()
 
+    @property
+    def button_actions(self) -> list[dict[str, str]]:
+        ...
+
     def load(self) -> None:
         raise NotImplementedError()
 

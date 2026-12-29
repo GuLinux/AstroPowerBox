@@ -8,11 +8,12 @@ import socket
 import sys
 import time
 from collections import deque
+from functools import partial
 from board_compat import asyncio, server_port, server_debug
 from board import Board
 from boards.cpython.power_monitor import estimate_charge
 from build_info import git_metadata
-from button_actions import ButtonActions
+from button_actions import ACTIONS as BUTTON_ACTIONS, TRIGGERS, ButtonActions
 from config import WiFi
 from log_buffer import backlog_handler
 from metrics import CONTENT_TYPE as METRICS_CONTENT_TYPE, format_metrics
@@ -325,6 +326,33 @@ async def get_config(request):
     return _config_payload()
 
 
+def _buttons_payload() -> dict:
+    return {
+        'buttons': [{'index': index, **board.config.button_actions[index]} for index in range(len(board.button_pins))],
+        'actions': [{'id': action, 'label': label} for action, label in BUTTON_ACTIONS.items()],
+    }
+
+
+@app.route('/api/buttons')
+async def get_buttons(request):
+    return _buttons_payload()
+
+
+@app.route('/api/config/button', methods=['POST'])
+async def set_button_actions(request):
+    payload = request.json
+    if not isinstance(payload, dict):
+        return _api_error('bad_request', 'request body must be an object', 400)
+    index = payload.get('index')
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(board.button_pins):
+        return _api_error('bad_request', 'invalid button index', 400)
+    changes = {trigger: payload[trigger] for trigger in TRIGGERS if payload.get(trigger) is not None}
+    if not all(isinstance(action, str) and action in BUTTON_ACTIONS for action in changes.values()):
+        return _api_error('bad_request', 'invalid button action', 400)
+    board.config.button_actions[index].update(changes)
+    return _buttons_payload()
+
+
 @app.route('/api/status')
 async def get_status(request):
     return {
@@ -593,21 +621,31 @@ async def main():
 
 
 def _setup_buttons():
-    # Like the firmware, only the first button triggers actions
-    first_button = next(iter(board.button_pins), None)
-    if first_button is None:
+    loop = asyncio.get_running_loop()
+    handlers = {
+        pin_id: ButtonActions(loop, partial(_run_button_action, index))
+        for index, pin_id in enumerate(board.button_pins)
+    }
+    if not handlers:
         return
-    actions = ButtonActions(asyncio.get_running_loop(), _reconnect_from_button, _restart_from_button)
 
     def on_button(pin_id, pressed):
-        if pin_id == first_button:
-            actions.handle(pressed)
+        if pin_id in handlers:
+            handlers[pin_id].handle(pressed)
 
     board.on_button(on_button)
 
 
+async def _run_button_action(index: int, trigger: str):
+    action = board.config.button_actions[index][trigger]
+    if action == 'reconnect_wifi':
+        await _reconnect_from_button()
+    elif action == 'restart':
+        await _restart_from_button()
+
+
 async def _reconnect_from_button():
-    logger.info('Button double clicked, reconnecting WiFi')
+    logger.info('Button action: reconnecting WiFi')
     try:
         await board.wifi_manager.connect_stations()
     except Exception:
@@ -615,7 +653,7 @@ async def _reconnect_from_button():
 
 
 async def _restart_from_button():
-    logger.info('Button long press, restarting')
+    logger.info('Button action: restarting')
     await asyncio.sleep(2)
     await _restart_process()
 

@@ -6,6 +6,7 @@ import time
 from protocols.typing_compat import Callable
 import protocols.gpio
 from config import Config
+from button_actions import MAX_BUTTONS
 from pwm_control import automatic_duty
 import protocols.wifi_manager
 import protocols.config_storage
@@ -92,6 +93,8 @@ class Board:
                         raise ValueError(f'{key} must be an array')
             output_configs = self.__collect_output_configs()
             button_configs = self.__collect_button_configs()
+            if len(button_configs) > MAX_BUTTONS:
+                raise ValueError(f'at most {MAX_BUTTONS} buttons are supported')
             for _, role, output_cfg in output_configs:
                 if not isinstance(output_cfg, dict) or 'type' not in output_cfg:
                     raise ValueError('each output must specify type and gpio')
