@@ -60,6 +60,7 @@ export const appSlice = createSlice({
         state.status.ready = true;
         state.status.hasPowerMonitor = status.has_power_monitor;
         state.status.hasAmbientSensor = status.has_ambient_sensor;
+        state.status.hasOta = status.has_ota;
         state.status.status = status.status;
       })
 

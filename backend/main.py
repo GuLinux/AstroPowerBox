@@ -333,6 +333,7 @@ async def get_status(request):
         'has_power_monitor': _power_reading() is not None,
         'has_ambient_sensor': _ambient_reading() is not None,
         'has_serial': False,
+        'has_ota': False,
         'pdVoltageRequested': board.config.pd_voltage,
     }
 

@@ -1,7 +1,7 @@
 import Navbar from 'react-bootstrap/Navbar';
 import Nav from 'react-bootstrap/Nav';
 import { useDispatch, useSelector } from 'react-redux';
-import { darkModeSelector, setDarkMode, setTab, tabSelector } from './features/app/appSlice';
+import { appStatusSelector, darkModeSelector, setDarkMode, setTab, tabSelector } from './features/app/appSlice';
 import { MdDarkMode, MdLightMode } from "react-icons/md";
 
 const NavTabItem = ({eventKey, text}) => {
@@ -16,6 +16,7 @@ const NavTabItem = ({eventKey, text}) => {
 
 export const AppNavbar = () => {
     const darkMode = useSelector(darkModeSelector);
+    const { hasOta } = useSelector(appStatusSelector);
     const navbarBg = darkMode ? 'dark' : 'light'
     const dispatch = useDispatch();
     return <Navbar expand='lg' className="bg-body-tertiary px-4" bg={navbarBg} data-bs-theme={navbarBg} collapseOnSelect={true}>
@@ -26,7 +27,7 @@ export const AppNavbar = () => {
                 <NavTabItem eventKey='home' text='Home' />
                 <NavTabItem eventKey='config' text='Configuration' />
                 <NavTabItem eventKey='system' text='System' />
-                <Nav.Item><Nav.Link href="/update" target="_blank">Update</Nav.Link></Nav.Item>
+                { hasOta && <Nav.Item><Nav.Link href="/update" target="_blank">Update</Nav.Link></Nav.Item> }
             </Nav>
             <Nav>
                 {
