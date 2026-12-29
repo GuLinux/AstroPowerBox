@@ -64,6 +64,8 @@ def test_frontend_api_calls_match_esp32_routes():
         'fetchRestart': ('/api/restart', 'POST'),
         'fetchReconnectWiFi': ('/api/wifi/connect', 'POST'),
         'setPWMOutput': ('/api/pwmOutput', 'POST'),
+        'fetchButtons': ('/api/buttons', 'GET'),
+        'setButtonActions': ('/api/config/button', 'POST'),
     }
 
     for call_name, expected in implemented_contract.items():
@@ -95,7 +97,8 @@ def test_frontend_wifi_calls_match_cpython_routes():
     backend_routes = _parse_backend_routes()
     frontend_calls = _parse_frontend_calls()
 
-    for call_name in ('saveWiFiAccessPointConfig', 'saveWiFiStationConfig', 'removeWiFiStationConfig'):
+    for call_name in ('saveWiFiAccessPointConfig', 'saveWiFiStationConfig', 'removeWiFiStationConfig',
+                      'fetchButtons', 'setButtonActions'):
         path, method = frontend_calls[call_name]
         assert method in backend_routes.get(path, set()), f'Missing CPython route: {method} {path}'
 

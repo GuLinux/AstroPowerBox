@@ -31,6 +31,7 @@ import { SaveConfigModalButton } from './SaveConfigModalButton';
 import { Number } from '../Number';
 import Badge from 'react-bootstrap/Badge';
 import { setPowerSourceType } from './api';
+import { ButtonSettings } from './ButtonSettings';
 
 const WiFiPasswordControl = ({ label, ...props }) => {
     const [show, setShow] = useState(false);
@@ -190,6 +191,9 @@ export const Config = () => {
         </Row>
         <Row className='mt-5'>
             <AppSettings />
+        </Row>
+        <Row className='mt-3'>
+            <ButtonSettings />
         </Row>
         <Row className='mt-5'>
             <Col sm={10}>Unsaved changes will be lost after restart. Save configuration to flash storage to persist them.</Col>
