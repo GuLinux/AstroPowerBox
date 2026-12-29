@@ -7,6 +7,7 @@
 #include "powermonitor.h"
 #include <unordered_map>
 #include "pd_protocol.h"
+#include "buttons.h"
 
 #define APB_CONFIG_DIRECTORY "/config"
 
@@ -19,6 +20,7 @@ public:
     void load();
     void save();
     GuLinux::WiFiSettings &wifi() { return wifiSettings; }
+    Buttons &buttons() { return _buttons; }
 
     float statusLedDuty() const { return _statusLedDuty; };
     float fanDuty() const { return _fanDuty; };
@@ -37,6 +39,7 @@ private:
     float _fanDuty;
     PDProtocol::Voltage _pdVoltage = PDProtocol::V12;
     PowerMonitor::PowerSource _powerSource;
+    Buttons _buttons;
     void loadDefaults();
 };
 }
