@@ -43,6 +43,8 @@ void APB::WebServer::setup() {
     onJsonRequest("/api/config/fanDuty", std::bind(&WebServer::onConfigFanDuty, this, _1, _2), HTTP_POST);
     onJsonRequest("/api/config/pdVoltage", std::bind(&WebServer::onConfigPDVoltage, this, _1, _2), HTTP_POST);
     onJsonRequest("/api/config/powerSourceType", std::bind(&WebServer::onConfigPowerSourceType, this, _1, _2), HTTP_POST);
+    onJsonRequest("/api/config/button", std::bind(&WebServer::onConfigButton, this, _1, _2), HTTP_POST);
+    webserver.on("/api/buttons", HTTP_GET, std::bind(&WebServer::onGetButtons, this, _1), nullptr, nullptr);
     webserver.on("/api/metrics", HTTP_GET, std::bind(&WebServer::onGetMetrics, this, _1), nullptr, nullptr);
     webserver.on("/api/config/write", HTTP_POST, std::bind(&WebServer::onPostWriteConfig, this, _1), nullptr, nullptr);
     webserver.on("/api/config", HTTP_GET, std::bind(&WebServer::onGetConfig, this, _1), nullptr, nullptr);
@@ -297,6 +299,33 @@ void APB::WebServer::onConfigStatusLedDuty(AsyncWebServerRequest *request, JsonV
     StatusLed::Instance.setDuty(json["duty"]);
     JsonWebResponse response(request);
     response.root()["duty"] = StatusLed::Instance.duty();
+}
+
+void APB::WebServer::onGetButtons(AsyncWebServerRequest *request) {
+    JsonWebResponse response(request);
+    Settings::Instance.buttons().toJson(response.root().to<JsonObject>());
+}
+
+void APB::WebServer::onConfigButton(AsyncWebServerRequest *request, JsonVariant &json) {
+    WebValidation validation{request, json};
+    if(validation.required<int>("index")
+        .range("index", {0}, {APB_BUTTONS_COUNT - 1})
+        .invalid()) return;
+
+    std::array<const Buttons::Action*, Buttons::Triggers> changes{};
+    for(size_t trigger=0; trigger<Buttons::Triggers; trigger++) {
+        JsonVariant value = json[Buttons::TriggerNames[trigger]];
+        if(value.isNull()) continue;
+        changes[trigger] = value.is<const char*>() ? Buttons::findAction(value.as<const char*>()) : nullptr;
+        if(!changes[trigger]) {
+            JsonWebResponse::error(JsonWebResponse::BadRequest, "Invalid button action", request);
+            return;
+        }
+    }
+    for(size_t trigger=0; trigger<Buttons::Triggers; trigger++) {
+        if(changes[trigger]) Settings::Instance.buttons().assign(json["index"], trigger, *changes[trigger]);
+    }
+    onGetButtons(request);
 }
 
 void APB::WebServer::onConfigPDVoltage(AsyncWebServerRequest *request, JsonVariant &json) {

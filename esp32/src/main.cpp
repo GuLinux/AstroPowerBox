@@ -15,7 +15,6 @@
 #include "powermonitor.h"
 #include <Wire.h>
 #include <LittleFS.h>
-#include <OneButton.h>
 #include "statusled.h"
 #include <AsyncTCP.h>
 #include <asyncbufferedtcplogger.h>
@@ -25,11 +24,6 @@
 #include "fan.h"
 
 Scheduler scheduler;
-
-
-#ifdef ONEBUTTON_USER_BUTTON_1
-OneButton userButton;
-#endif
 
 
 APB::WebServer webServer(scheduler);
@@ -108,33 +102,12 @@ void setup() {
   ArduinoOTAManager::Instance.setup([](const char*s) { Log.warning(s); }, std::bind(&fs::LittleFSFS::end, &LittleFS));
   APB::History::Instance.setup(scheduler);
 
-#ifdef ONEBUTTON_USER_BUTTON_1
-  userButton.attachDoubleClick([]() {
-    Log.infoln("[OneButton] User button 1 double clicked, reconnecting WiFi");
-    WiFiManager::Instance.reconnect();
-  });
-  userButton.attachLongPressStop([]() {
-    Log.infoln("[OneButton] User button 1 long press, restarting");
-    delay(2000);
-    ESP.restart();
-  });
-  #ifdef ONEBUTTON_USER_BUTTON_1_ACTIVE_HIGH
-  #define _BTN_ACTIVELOW false
-  #define _BTN_MODE INPUT_PULLDOWN
-  #else
-  #define _BTN_ACTIVELOW true
-  #define _BTN_MODE INPUT_PULLUP
-  #endif
-  userButton.setup(ONEBUTTON_USER_BUTTON_1, _BTN_MODE, _BTN_ACTIVELOW);
-#endif
+  APB::Settings::Instance.buttons().setup();
 
   new Task(100, TASK_FOREVER, [](){ ArduinoOTAManager::Instance.loop(); }, &scheduler, true);
 }
 
 void loop() {
   scheduler.execute();
-
-#ifdef ONEBUTTON_USER_BUTTON_1
-  userButton.tick();
-#endif
+  APB::Settings::Instance.buttons().tick();
 }

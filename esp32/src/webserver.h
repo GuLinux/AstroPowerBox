@@ -37,6 +37,8 @@ private:
     void onGetESPInfo(AsyncWebServerRequest *request);
     void onGetMetrics(AsyncWebServerRequest *request);
     void onRestart(AsyncWebServerRequest *request);
+    void onGetButtons(AsyncWebServerRequest *request);
+    void onConfigButton(AsyncWebServerRequest *request, JsonVariant &json);
     void onPostSetPWMOutputs(AsyncWebServerRequest *request, JsonVariant &json);
     void onConfigStatusLedDuty(AsyncWebServerRequest *request, JsonVariant &json);
     void onConfigFanDuty(AsyncWebServerRequest *request, JsonVariant &json);
