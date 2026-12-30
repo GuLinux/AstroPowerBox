@@ -146,6 +146,35 @@ def test_ina219_closes_and_retries_after_hardware_failure(sensor_hardware, failu
     assert len(sensor_hardware.buses) == 2
 
 
+@pytest.mark.parametrize('error', [ValueError('No I2C device at address: 0x40'), OSError(121, 'Remote I/O error')])
+def test_missing_device_logs_one_line_without_traceback_until_it_returns(sensor_hardware, monkeypatch, caplog, error):
+    caplog.set_level('INFO')
+    monitor = PowerMonitor(CONFIG)
+    working = sys.modules['adafruit_ina219'].INA219
+
+    def missing(*_args, **_kwargs):
+        raise error
+
+    def read_later():
+        sensor_hardware.now += 5
+        monitor.read()
+
+    sys.modules['adafruit_ina219'].INA219 = missing
+    read_later()
+    read_later()
+    assert [record.getMessage() for record in caplog.records] == [
+        'Device INA219 not found at address 0x40 on I2C bus 2']
+    assert caplog.records[0].exc_info is None
+
+    sys.modules['adafruit_ina219'].INA219 = working
+    read_later()
+    assert 'responding again' in caplog.records[-1].getMessage()
+    sensor_hardware.fail_read = True
+    read_later()
+    assert caplog.records[-1].getMessage().startswith('INA219 read failed')
+    assert len(caplog.records) == 3
+
+
 @pytest.mark.parametrize('updates', [
     {'type': 'other'}, {'i2c_bus': -1}, {'i2c_bus': True}, {'i2c_addr': 'bad'},
     {'i2c_addr': 0x80}, {'shunt_ohms': 0}, {'shunt_ohms': 'nan'}, {'shunt_ohms': True},

@@ -3,6 +3,8 @@ import math
 import threading
 import time
 
+from .i2c_errors import ReadFailureLog
+
 logger = logging.getLogger(__name__)
 
 # (charge %, per-cell voltage) pairs, same table as the ESP32 firmware
@@ -52,6 +54,7 @@ class PowerMonitor:
         self._reading = None
         self._next_read = 0.0
         self._lock = threading.Lock()
+        self._failures = ReadFailureLog(logger, 'INA219', bus, address)
 
     def read(self):
         with self._lock:
@@ -77,8 +80,9 @@ class PowerMonitor:
                     'charge': None,
                 }
                 self._next_read = now + 1.0
-            except Exception:
-                logger.exception('INA219 read failed on I2C bus %s address %#x', self.bus_number, self.address)
+                self._failures.succeeded()
+            except Exception as error:
+                self._failures.failed(error)
                 if self._bus is not None:
                     try:
                         self._bus.deinit()

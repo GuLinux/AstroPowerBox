@@ -2,6 +2,8 @@ import logging
 import math
 import time
 
+from .i2c_errors import ReadFailureLog
+
 logger = logging.getLogger(__name__)
 
 
@@ -28,6 +30,7 @@ class AmbientSensor:
         self._sensor = None
         self._next_read = 0.0
         self._reading = None
+        self._failures = ReadFailureLog(logger, self.type.upper(), bus, address)
 
     def read(self):
         now = time.monotonic()
@@ -59,8 +62,9 @@ class AmbientSensor:
                 dewpoint = 243.12 * factor / (17.62 - factor)
             self._reading = {'temperature': temperature, 'humidity': humidity, 'dewpoint': dewpoint}
             self._next_read = now + 5.0
-        except Exception:
-            logger.exception('%s read failed on I2C bus %s address %#x', self.type, self.bus_number, self.address)
+            self._failures.succeeded()
+        except Exception as error:
+            self._failures.failed(error)
             if self._bus is not None:
                 try:
                     self._bus.deinit()
