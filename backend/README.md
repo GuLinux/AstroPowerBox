@@ -93,8 +93,17 @@ Read the service logs with `journalctl -u astropowerbox`.
 
 ## Buttons and Wi-Fi recovery
 
-As on ESP32, the first configured button reconnects Wi-Fi on a double click
-and restarts the backend on a long press. Every 30 seconds the backend
+As on ESP32, up to two buttons are supported (the service fails to start with
+more in the pinout file), and each can run an action on click, double click and
+long press (on release). Actions are `none`, `reconnect_wifi` and `restart`. By
+default the first button reconnects Wi-Fi on a double click and restarts on a
+long press; everything else does nothing.
+
+`GET /api/buttons` returns the assignments and the available actions.
+`POST /api/config/button` with `{"index": 0, "click": "restart"}` changes them
+immediately; `POST /api/config/write` persists them.
+
+Every 30 seconds the backend
 reconnects a disconnected adapter. In AP mode it scans for configured networks
 and only drops the AP when one is visible, backing off after failures. Hidden
 networks are not recovered from AP mode, and scanning while running an AP

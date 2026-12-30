@@ -1,5 +1,6 @@
 from protocols.config_storage import ConfigStorage
 import protocols.config
+from button_actions import button_assignments
 from wifi import WiFi
 
 class Config(protocols.config.Config):
@@ -81,6 +82,10 @@ class Config(protocols.config.Config):
         self._power_source_type = power_source_type
 
     @property
+    def button_actions(self) -> list[dict[str, str]]:
+        return self._button_actions
+
+    @property
     def wifi_json(self) -> dict:
         stations = self._stations[:5]
         stations.extend(WiFi('', '') for _ in range(5 - len(stations)))
@@ -112,6 +117,7 @@ class Config(protocols.config.Config):
         self._pd_voltage = self.storage.load_int('pdVoltage', default=0) or 0
         self._power_source_type = self.storage.load_str('powerSourceType', default='AC') or 'AC'
         self._wlan_interface = self.storage.load_str('wlanInterface', default='') or ''
+        self._button_actions = button_assignments(self.storage.load_json('buttonActions', default=[]))
         startup_raw = self.storage.load_json('pwmOutputStartup', default={}) or {}
         self._pwm_output_startup = {}
         if isinstance(startup_raw, dict):
@@ -141,6 +147,7 @@ class Config(protocols.config.Config):
         self.storage.save_str('powerSourceType', self._power_source_type)
         self.storage.save_str('wlanInterface', self._wlan_interface)
         self.storage.save_json('pwmOutputStartup', self._pwm_output_startup)
+        self.storage.save_json('buttonActions', self._button_actions)
 
     def __str__(self):
         return f'Config{self.json}'
